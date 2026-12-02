@@ -99,3 +99,22 @@ def test_example_config_rest_words_are_default():
     with open(ROOT / "config.example.toml", "rb") as f:
         raw = tomllib.load(f)
     assert tuple(raw.get("rest_words", ())) == REST_WORDS
+
+
+# 3단계 — 20-H
+def test_search_folders_default_and_override(tmp_path):
+    from pathlib import Path
+
+    default = _load(tmp_path, "").search_folders
+    assert [Path(f).name for f in default] == ["Documents", "Downloads", "Desktop"]
+    assert all(Path(f).is_absolute() for f in default)
+    assert _load(tmp_path, 'search_folders = ["C:/fake"]\n').search_folders == ("C:/fake",)
+    assert _load(tmp_path, "search_folders = []\n").search_folders == ()
+
+
+@pytest.mark.parametrize("value", ['"C:/fake"', "1", '["C:/fake", 1]'])
+def test_search_folders_must_be_string_list(tmp_path, value):
+    from deskmate.config import ConfigError
+
+    with pytest.raises(ConfigError, match="설정 값이 잘못됨: search_folders"):
+        _load(tmp_path, f"search_folders = {value}\n")

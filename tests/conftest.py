@@ -50,7 +50,11 @@ class FakeProbe:
 def make_config(data_dir, **overrides):
     from deskmate.config import load_config
 
-    return dataclasses.replace(load_config(None), data_dir=data_dir, **overrides)
+    config = load_config(None)
+    # 테스트가 실제 문서·다운로드·바탕 화면을 뒤지지 않게 비운다.
+    if hasattr(config, "search_folders"):
+        overrides.setdefault("search_folders", ())
+    return dataclasses.replace(config, data_dir=data_dir, **overrides)
 
 
 def all_records(store):

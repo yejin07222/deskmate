@@ -80,10 +80,26 @@ def test_measure(desk, cfg, store, probe, clock):
     assert set(result.added) == {added}  # 우리가 연 것, 원래 열려 있던 것은 뺀다
     assert set(result.closed_fast) == {NOTES}
     assert set(result.redo_missed) == {added}
-    assert {NOTES, OTHER, MUSIC} <= set(result.redo_unneeded)
+    assert {NOTES, OTHER} <= set(result.redo_unneeded)
     assert REPORT not in result.redo_unneeded
-    assert set(result.ours_unneeded) == {NOTES, MUSIC}
+    # 작업 동반 프로그램은 앞에 안 와도 두 방식 모두에서 뺀다
+    assert MUSIC not in result.redo_unneeded
+    assert set(result.ours_unneeded) == {NOTES}
     assert result.incomplete is False
+
+
+def test_already_open_companion_is_not_unneeded(desk, cfg, store, probe, clock):
+    """M-B: 이미 열려 있어 우리가 열지 않은 작업 동반 프로그램도 뺀다."""
+    from deskmate import launch_metrics
+
+    recorder, key = _setup(desk, cfg, store, probe, clock)
+    launch_id = _launch(cfg, store, clock, key, (desk.music,))
+    show(probe, desk.report, desk.music)
+    run_ticks(recorder, clock, 121)
+
+    result = launch_metrics.measure(store, launch_id)
+    assert MUSIC not in result.redo_unneeded
+    assert MUSIC not in result.ours_unneeded
 
 
 def test_opened_after_10_minutes_is_not_added(desk, cfg, store, probe, clock):
