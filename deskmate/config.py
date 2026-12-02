@@ -27,6 +27,7 @@ class Config:
     hotkey_pause: str = "ctrl+alt+shift+p"
     hotkey_hand_study: str = "ctrl+alt+shift+h"
     data_dir: Path = PROJECT_ROOT / "data"
+    lms_url: str = ""
 
 
 def _convert(key, value, default):

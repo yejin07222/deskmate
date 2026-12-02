@@ -4,12 +4,15 @@ import sys
 import threading
 from datetime import timedelta
 
-from . import autostart, control, supervisor
-from .config import CONFIG_PATH, ConfigError, load_config
+from . import autostart, control, lms_sync, supervisor, todos
+from .canvas import CanvasClient, CanvasError
+from .config import CONFIG_PATH, PROJECT_ROOT, ConfigError, load_config
+from .envfile import load_token
 from .recorder import Recorder, SystemClock
 from .store import Store
 
 ALREADY_RUNNING_EXIT_CODE = 3
+ENV_PATH = PROJECT_ROOT / ".env"
 
 
 def _run(cfg) -> int:
@@ -80,6 +83,59 @@ def _status(cfg, store):
             print(f"          소리: {a.app}  {a.title or ''}")
 
 
+def _sync(cfg, store) -> int:
+    if not cfg.lms_url:
+        print("config.toml 에 lms_url 을 설정해 주세요.")
+        return 2
+    try:
+        client = CanvasClient(cfg.lms_url, load_token(ENV_PATH))
+        failed = lms_sync.sync(client, store, SystemClock().now())
+    except (ConfigError, CanvasError) as e:
+        print(e)
+        return 1
+    if failed:
+        print("동기화에 실패한 과목 (이전 내용 유지):", ", ".join(failed))
+        return 1
+    print("동기화 완료")
+    return 0
+
+
+def _todo_line(item) -> str:
+    due = f"{item.due:%Y-%m-%d %H:%M}" if item.due else "마감 없음"
+    parts = ["[x]" if item.done else "[ ]", item.key, due, item.title]
+    if item.course:
+        parts.append(f"({item.course})")
+    if item.kind == "event":
+        parts.append("[일정]")
+    if not item.online:
+        parts.append("[온라인 제출 없음]")
+    return "  ".join(parts)
+
+
+def _todo(args, store) -> int:
+    try:
+        if args.action == "list":
+            items = todos.list_todos(store, include_done=args.all)
+            print("\n".join(map(_todo_line, items)) if items else "할 일 없음")
+        elif args.action == "add":
+            key = todos.add(store, args.title, due=args.due,
+                            kind="event" if args.event else "task", course=args.course)
+            print("추가함:", key)
+        elif args.action == "edit":
+            todos.edit(store, args.key, title=args.title, due=args.due, clear_due=args.no_due)
+            print("수정함:", args.key)
+        elif args.action == "delete":
+            todos.delete(store, args.key)
+            print("삭제함:", args.key)
+        else:
+            todos.set_done(store, args.key, args.action == "done", SystemClock().now())
+            print("완료" if args.action == "done" else "완료 해제", args.key)
+    except todos.TodoError as e:
+        print(e)
+        return 1
+    return 0
+
+
 def _autostart(command) -> int:
     action = {"install-autostart": autostart.install_autostart,
               "uninstall-autostart": autostart.uninstall_autostart,
@@ -93,10 +149,28 @@ def _parser():
     parser = argparse.ArgumentParser(prog="deskmate")
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("run", "supervise", "status", "pause", "resume", "stop",
-                 "install-autostart", "uninstall-autostart", "autostart-status"):
+                 "install-autostart", "uninstall-autostart", "autostart-status", "sync"):
         commands.add_parser(name)
     commands.add_parser("hand-study").add_argument("mode", choices=("on", "off"))
-    commands.add_parser("wipe").add_argument("--yes", action="store_true")
+    wipe = commands.add_parser("wipe")
+    wipe.add_argument("--yes", action="store_true")
+    wipe.add_argument("--all", action="store_true", help="할 일과 LMS 내용까지 삭제")
+
+    actions = commands.add_parser("todo").add_subparsers(dest="action", required=True)
+    actions.add_parser("list").add_argument("--all", action="store_true")
+    add = actions.add_parser("add")
+    add.add_argument("title")
+    add.add_argument("--due")
+    add.add_argument("--event", action="store_true")
+    add.add_argument("--course")
+    edit = actions.add_parser("edit")
+    edit.add_argument("key")
+    edit.add_argument("--title")
+    due = edit.add_mutually_exclusive_group()
+    due.add_argument("--due")
+    due.add_argument("--no-due", action="store_true")
+    for name in ("delete", "done", "undo"):
+        actions.add_parser(name).add_argument("key")
     return parser
 
 
@@ -125,7 +199,9 @@ def main(argv=None) -> int:
         return _run(cfg)
 
     if args.command == "wipe" and not args.yes:
-        if input("모든 기록을 지울까요? [y/N] ").strip().lower() != "y":
+        question = ("직접 넣은 일과 완료 표시까지 모두 지울까요? 복구할 수 없습니다."
+                    if args.all else "사용 기록을 모두 지울까요?")
+        if input(f"{question} [y/N] ").strip().lower() != "y":
             print("취소했습니다.")
             return 1
 
@@ -142,8 +218,12 @@ def main(argv=None) -> int:
         elif args.command == "stop":
             control.request_stop(store)
             print("중지를 요청했습니다.")
+        elif args.command == "sync":
+            return _sync(cfg, store)
+        elif args.command == "todo":
+            return _todo(args, store)
         elif args.command == "wipe":
-            counts = store.wipe_all()
+            counts = store.wipe_all(include_todos=args.all)
             print("삭제함:", ", ".join(f"{table} {n}" for table, n in counts.items()))
     finally:
         store.close()

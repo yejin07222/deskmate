@@ -18,8 +18,25 @@ CREATE TABLE IF NOT EXISTS events(ts TEXT NOT NULL, kind TEXT NOT NULL, detail T
 CREATE TABLE IF NOT EXISTS state(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS idle_questions(
     start_ts TEXT PRIMARY KEY, end_ts TEXT NOT NULL, asked_ts TEXT NOT NULL, answer INTEGER);
+CREATE TABLE IF NOT EXISTS courses(
+    id INTEGER PRIMARY KEY, name TEXT NOT NULL, active INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS assignments(
+    id INTEGER PRIMARY KEY, course_id INTEGER NOT NULL, name TEXT NOT NULL, due_at TEXT,
+    url TEXT NOT NULL, submitted INTEGER NOT NULL, excused INTEGER NOT NULL,
+    submitted_at TEXT, graded_at TEXT, online INTEGER NOT NULL, gone INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS announcements(
+    id INTEGER PRIMARY KEY, course_id INTEGER NOT NULL, title TEXT NOT NULL,
+    message TEXT NOT NULL, posted_at TEXT);
+CREATE TABLE IF NOT EXISTS tasks(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL,
+    due_at TEXT, course TEXT);
+CREATE TABLE IF NOT EXISTS todo_done(
+    key TEXT PRIMARY KEY, done INTEGER NOT NULL, changed_ts TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS lms_state(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 TABLES = ("records", "audio", "events", "state", "idle_questions")
+# 할 일과 LMS 내용. 기본 wipe 는 남기고 wipe --all 만 지운다.
+TODO_TABLES = ("courses", "assignments", "announcements", "tasks", "todo_done", "lms_state")
 
 
 def to_text(ts: datetime) -> str:
@@ -150,13 +167,83 @@ class Store:
                 (to_text(start), to_text(end), to_text(asked),
                  None if answer is None else int(answer)))
 
-    def wipe_all(self) -> dict[str, int]:
+    def _rows(self, sql, args=()) -> list[dict]:
+        with self._lock:
+            cursor = self._db.execute(sql, args)
+            names = [column[0] for column in cursor.description]
+            return [dict(zip(names, row)) for row in cursor]
+
+    def set_active_courses(self, courses):
+        """courses: (id, name) 목록. 여기 없는 과목은 active=0."""
+        with self._lock, self._db:
+            self._db.execute("UPDATE courses SET active = 0")
+            self._db.executemany("INSERT OR REPLACE INTO courses VALUES (?, ?, 1)", courses)
+
+    def replace_course(self, course_id, assignments, announcements):
+        """한 과목을 한 트랜잭션으로 교체한다. 없어진 과제는 지우지 않고 gone=1."""
+        with self._lock, self._db:
+            self._db.execute("UPDATE assignments SET gone = 1 WHERE course_id = ?", (course_id,))
+            self._db.executemany(
+                "INSERT OR REPLACE INTO assignments VALUES (:id, :course_id, :name, :due_at, "
+                ":url, :submitted, :excused, :submitted_at, :graded_at, :online, 0)",
+                [{**a, "course_id": course_id} for a in assignments])
+            self._db.execute("DELETE FROM announcements WHERE course_id = ?", (course_id,))
+            self._db.executemany(
+                "INSERT OR REPLACE INTO announcements VALUES "
+                "(:id, :course_id, :title, :message, :posted_at)",
+                [{**a, "course_id": course_id} for a in announcements])
+
+    def set_lms_state(self, key, value):
+        with self._lock, self._db:
+            self._db.execute("INSERT OR REPLACE INTO lms_state VALUES (?, ?)", (key, value))
+
+    def visible_assignments(self) -> list[dict]:
+        return self._rows(
+            "SELECT a.*, c.name AS course FROM assignments a JOIN courses c ON c.id = a.course_id "
+            "WHERE a.gone = 0 AND c.active = 1")
+
+    def has_assignment(self, assignment_id) -> bool:
+        return bool(self._rows("SELECT 1 FROM assignments WHERE id = ?", (assignment_id,)))
+
+    def add_task(self, kind, title, due_at, course) -> int:
+        with self._lock, self._db:
+            return self._db.execute(
+                "INSERT INTO tasks (kind, title, due_at, course) VALUES (?, ?, ?, ?)",
+                (kind, title, due_at, course)).lastrowid
+
+    def tasks(self) -> list[dict]:
+        return self._rows("SELECT * FROM tasks")
+
+    def has_task(self, task_id) -> bool:
+        return bool(self._rows("SELECT 1 FROM tasks WHERE id = ?", (task_id,)))
+
+    def update_task(self, task_id, changes):
+        """changes 의 키는 코드가 정한 열 이름(title, due_at)이다."""
+        with self._lock, self._db:
+            for column, value in changes.items():
+                self._db.execute(f"UPDATE tasks SET {column} = ? WHERE id = ?", (value, task_id))
+
+    def delete_task(self, task_id):
+        with self._lock, self._db:
+            self._db.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+            self._db.execute("DELETE FROM todo_done WHERE key = ?", (f"my:{task_id}",))
+
+    def set_done_mark(self, key, done, changed_ts):
+        with self._lock, self._db:
+            self._db.execute("INSERT OR REPLACE INTO todo_done VALUES (?, ?, ?)",
+                             (key, int(done), changed_ts))
+
+    def done_marks(self) -> dict[str, tuple[bool, str]]:
+        return {r["key"]: (bool(r["done"]), r["changed_ts"])
+                for r in self._rows("SELECT * FROM todo_done")}
+
+    def wipe_all(self, include_todos=False) -> dict[str, int]:
         with self._lock:
             with self._db:
                 # 일시정지 상태는 남긴다. 지웠다고 기록이 다시 시작되면 안 된다.
                 keep = {"state": " WHERE NOT (key = 'paused' AND value = '1')"}
                 counts = {t: self._db.execute(f"DELETE FROM {t}{keep.get(t, '')}").rowcount
-                          for t in TABLES}
+                          for t in TABLES + (TODO_TABLES if include_todos else ())}
             # 지운 내용이 WAL 이나 빈 페이지에 남지 않게 한다.
             self._db.execute("VACUUM")
             busy = self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]

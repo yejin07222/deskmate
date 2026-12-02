@@ -22,3 +22,6 @@ hotkey_hand_study = "ctrl+alt+shift+h"
 
 # 프로젝트 루트 기준
 data_dir = "data"
+
+# Canvas LMS 주소 (https). 토큰은 여기 말고 .env 의 CANVAS_TOKEN 에 넣는다.
+lms_url = "https://canvas.example.com"
