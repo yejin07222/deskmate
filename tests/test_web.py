@@ -34,8 +34,8 @@ def _host(cfg):
     return {"Host": f"127.0.0.1:{cfg.web_port}"}
 
 
-def _request(app, cfg, method="GET", path="/", headers=None, **form):
-    return app.handle(method, path, _host(cfg) if headers is None else headers,
+def _request(app, cfg, method="GET", route="/", headers=None, **form):
+    return app.handle(method, route, _host(cfg) if headers is None else headers,
                       urlencode(form).encode())
 
 
