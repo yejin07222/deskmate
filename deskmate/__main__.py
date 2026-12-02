@@ -4,7 +4,7 @@ import sys
 import threading
 from datetime import timedelta
 
-from . import autostart, control, lms_sync, supervisor, todos
+from . import autostart, control, launcher, lms_sync, recent_files, supervisor, todos, web
 from .canvas import CanvasClient, CanvasError
 from .config import CONFIG_PATH, PROJECT_ROOT, ConfigError, load_config
 from .envfile import load_token
@@ -42,7 +42,11 @@ def _run(cfg) -> int:
 
     audio = AudioProbe(cfg.audio_peak_threshold, winapi.window_titles,
                        on_error=lambda e: log("audio_error", e))
-    recorder = Recorder(cfg, store, winapi.WindowsProbe(audio, clock), clock, ask=ask_study)
+    probe = winapi.WindowsProbe(audio, clock, skip_title=web.PAGE_TITLE)
+    recorder = Recorder(
+        cfg, store, probe, clock, ask=ask_study,
+        recent=lambda: recent_files.read_recent(recent_files.default_recent_folder()))
+    server = _start_web(cfg, store, clock, log)
     hotkeys = None
     try:
         hotkeys = winapi.HotkeyListener({
@@ -62,7 +66,38 @@ def _run(cfg) -> int:
     finally:
         if hotkeys is not None:
             hotkeys.stop()
+        if server is not None:
+            server.shutdown()
+            server.server_close()
         store.close()
+
+
+def _page_url(cfg) -> str:
+    return f"http://127.0.0.1:{cfg.web_port}/"
+
+
+def _start_web(cfg, store, clock, log):
+    """페이지 서버를 스레드로 띄운다. 실패해도(포트 사용 중 등) 기록은 계속한다."""
+    # comtypes 는 처음 import 한 스레드에서 COM 을 초기화한다. 그 스레드는 메인이어야
+    # 최근 파일 읽기가 동작하므로, 서버 스레드를 띄우기 전에 여기서 불러온다.
+    import comtypes
+
+    from . import winapi
+
+    app = web.App(store, cfg, clock, launcher.os_open,
+                  lambda: winapi.list_windows(web.PAGE_TITLE))
+    try:
+        server = web.make_server(app, cfg.web_port)
+    except (OSError, OverflowError) as e:
+        log("web_error", e)
+        return None
+
+    def serve():
+        comtypes.CoInitialize()  # os.startfile 이 쓰는 셸 확장용
+        server.serve_forever()
+
+    threading.Thread(target=serve, daemon=True).start()
+    return server
 
 
 def _status(cfg, store):
@@ -70,6 +105,7 @@ def _status(cfg, store):
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
     print("상태:", "paused" if control.is_paused(store) else "running(일시정지 아님)")
     print("공부 모드:", "on" if control.is_hand_study(store) else "off")
+    print("페이지:", _page_url(cfg))
     records = store.records_between(midnight - timedelta(days=1), now)
     print("오늘 행 수:", sum(r.ts >= midnight for r in records))
     last = store.last_record()
@@ -77,6 +113,8 @@ def _status(cfg, store):
         print("기록 없음")
         return
     print(f"마지막 기록: {int((now - last.ts).total_seconds())}초 전")
+    for activity in store.activity_between(last.ts, last.ts):
+        print("현재 분류:", activity.category or "기록 제외", activity.todo_key or "")
     for r in store.records_between(last.ts - timedelta(seconds=4 * cfg.interval_sec), last.ts):
         print(f"{r.ts:%H:%M:%S}  {r.presence}/{r.reason}  {r.app}  {r.title or ''}")
         for a in r.audio:

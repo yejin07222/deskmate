@@ -3,7 +3,7 @@ import ctypes
 import threading
 from ctypes import wintypes
 
-from .models import Sample
+from .models import Sample, Window
 
 MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, MOD_NOREPEAT = 0x1, 0x2, 0x4, 0x8, 0x4000
 _MODIFIERS = {"alt": MOD_ALT, "ctrl": MOD_CONTROL, "shift": MOD_SHIFT, "win": MOD_WIN}
@@ -11,6 +11,8 @@ _WM_QUIT, _WM_HOTKEY = 0x0012, 0x0312
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 _DESKTOP_SWITCHDESKTOP = 0x0100
 _ERROR_ALREADY_EXISTS = 183
+_GWL_EXSTYLE, _WS_EX_TOOLWINDOW, _DWMWA_CLOAKED = -20, 0x80, 14
+_SHELL_CLASSES = ("Progman", "WorkerW", "Shell_TrayWnd")
 
 
 def parse_hotkey(text: str) -> tuple[int, int]:
@@ -55,6 +57,9 @@ def _load():
             "GetWindowTextW": ([wintypes.HWND, wintypes.LPWSTR, ctypes.c_int], ctypes.c_int),
             "GetWindowTextLengthW": ([wintypes.HWND], ctypes.c_int),
             "IsWindowVisible": ([wintypes.HWND], wintypes.BOOL),
+            "GetClassNameW": ([wintypes.HWND, wintypes.LPWSTR, ctypes.c_int], ctypes.c_int),
+            "GetWindowLongW": ([wintypes.HWND, ctypes.c_int], wintypes.LONG),
+            "GetShellWindow": ([], wintypes.HWND),
             "EnumWindows": ([enum_proc, wintypes.LPARAM], wintypes.BOOL),
             "GetLastInputInfo": ([ctypes.POINTER(_LASTINPUTINFO)], wintypes.BOOL),
             "OpenInputDesktop": ([wintypes.DWORD, wintypes.BOOL, wintypes.DWORD], wintypes.HANDLE),
@@ -97,16 +102,22 @@ def _pid_of(hwnd) -> int:
 
 def _exe_of(pid: int) -> str:
     """소문자 exe 이름. 권한이 없어 못 읽으면 unknown.exe."""
+    path = _path_of(pid)
+    return path.rsplit("\\", 1)[-1].lower() if path else "unknown.exe"
+
+
+def _path_of(pid: int) -> str:
+    """실행 파일 전체 경로. 못 읽으면 빈 문자열."""
     _, kernel32 = _load()
     handle = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
     if not handle:
-        return "unknown.exe"
+        return ""
     try:
         buffer = ctypes.create_unicode_buffer(32768)
         size = wintypes.DWORD(len(buffer))
         if not kernel32.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size)):
-            return "unknown.exe"
-        return buffer.value.rsplit("\\", 1)[-1].lower()
+            return ""
+        return buffer.value
     finally:
         kernel32.CloseHandle(handle)
 
@@ -145,6 +156,40 @@ def window_titles() -> tuple[dict[int, str], dict[str, str]]:
     return by_pid, by_exe
 
 
+def _is_cloaked(hwnd) -> bool:
+    cloaked = wintypes.DWORD()
+    ctypes.WinDLL("dwmapi").DwmGetWindowAttribute(
+        wintypes.HWND(hwnd), _DWMWA_CLOAKED, ctypes.byref(cloaked), ctypes.sizeof(cloaked))
+    return bool(cloaked.value)
+
+
+def list_windows(skip_title: str = "") -> tuple[Window, ...]:
+    """보이는 최상위 창. 도구 창, 숨은(cloaked) 창, 셸, skip_title 로 시작하는 창은 뺀다."""
+    user32, _ = _load()
+    shell = user32.GetShellWindow()
+    windows = []
+
+    def visit(hwnd, _param):
+        if not user32.IsWindowVisible(hwnd) or hwnd == shell:
+            return True
+        title = _title_of(hwnd)
+        if not title or (skip_title and title.startswith(skip_title)):
+            return True
+        if user32.GetWindowLongW(hwnd, _GWL_EXSTYLE) & _WS_EX_TOOLWINDOW or _is_cloaked(hwnd):
+            return True
+        name = ctypes.create_unicode_buffer(256)
+        user32.GetClassNameW(hwnd, name, len(name))
+        if name.value in _SHELL_CLASSES:
+            return True
+        path = _path_of(_pid_of(hwnd))
+        if path:
+            windows.append(Window(path.rsplit("\\", 1)[-1].lower(), path, title))
+        return True
+
+    user32.EnumWindows(user32.enum_proc(visit), 0)
+    return tuple(windows)
+
+
 def idle_seconds() -> float:
     user32, kernel32 = _load()
     info = _LASTINPUTINFO(cbSize=ctypes.sizeof(_LASTINPUTINFO))
@@ -164,7 +209,8 @@ def is_locked() -> bool:
 
 
 class WindowsProbe:
-    def __init__(self, audio_probe, clock):
+    def __init__(self, audio_probe, clock, skip_title=""):
+        self.skip_title = skip_title
         self.audio_probe = audio_probe
         self.clock = clock
 
@@ -172,7 +218,8 @@ class WindowsProbe:
         ts = self.clock.now()
         app, title = foreground_window()
         return Sample(ts=ts, app=app, title=title, idle_seconds=idle_seconds(),
-                      locked=is_locked(), audio=self.audio_probe.sources())
+                      locked=is_locked(), audio=self.audio_probe.sources(),
+                      windows=list_windows(self.skip_title))
 
 
 class HotkeyListener:
