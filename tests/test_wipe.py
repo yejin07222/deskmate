@@ -1,0 +1,60 @@
+"""요구사항 8 — 명령 하나로 전체 삭제.
+
+실제 data/ 를 지우지 않도록 패키지를 임시 폴더에 복사해 거기서 명령을 실행한다.
+(data_dir 은 프로젝트 루트 기준이므로 복사본은 임시 폴더의 data/ 를 쓴다.)
+"""
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+from contextlib import closing
+from pathlib import Path
+
+from conftest import ROOT, T0, db_bytes
+
+TABLES = ("records", "audio", "events", "idle_questions")
+
+
+def _python(project, *args):
+    env = {**os.environ, "PYTHONPATH": str(project), "PYTHONUTF8": "1"}
+    return subprocess.run([sys.executable, *args], cwd=project, env=env,
+                          capture_output=True, text=True, encoding="utf-8", timeout=60)
+
+
+def test_wipe_command_removes_everything(tmp_path):
+    from deskmate.models import AudioSource, Record
+    from deskmate.store import Store
+
+    project = tmp_path / "project"
+    shutil.copytree(ROOT / "deskmate", project / "deskmate",
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    data_dir = project / "data"
+
+    # 안전장치: 복사본이 임시 폴더 밖의 데이터를 가리키면 지우기 전에 중단
+    check = _python(project, "-c",
+                    "from deskmate.config import load_config; print(load_config(None).data_dir)")
+    assert check.returncode == 0, check.stderr
+    assert Path(check.stdout.strip()).resolve() == data_dir.resolve()
+
+    window_secret, song_secret = "지울창제목-XYZZY", "지울곡제목-PLUGH"
+    store = Store.open(data_dir)
+    store.insert_records([Record(ts=T0, app="notepad.exe", title=window_secret,
+                                 presence="active", reason="input",
+                                 audio=(AudioSource("spotify.exe", song_secret),))])
+    store.add_event(T0, "start")
+    store.close()
+    db = next(data_dir.glob("*.db"))
+    with closing(sqlite3.connect(db)) as con, con:
+        con.execute("INSERT INTO idle_questions (start_ts, end_ts, asked_ts, answer) "
+                    "VALUES (?, ?, ?, ?)", (T0.isoformat(),) * 3 + (1,))
+
+    result = _python(project, "-m", "deskmate", "wipe", "--yes")
+    assert result.returncode == 0, result.stderr
+
+    raw = db_bytes(data_dir)
+    assert window_secret.encode() not in raw
+    assert song_secret.encode() not in raw
+    with closing(sqlite3.connect(db)) as con:
+        counts = {t: con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in TABLES}
+    assert counts == dict.fromkeys(TABLES, 0)

@@ -1,0 +1,57 @@
+"""요구사항 6, 7 — 저장 위치와 디스크에 남는 내용."""
+from conftest import ROOT, db_bytes, make_config, run_ticks
+
+SKIP = {".git", ".venv", "__pycache__", ".pytest_cache"}
+
+
+def _files(base):
+    return {p for p in base.rglob("*") if p.is_file() and not SKIP & set(p.parts)}
+
+
+def test_only_sqlite_in_data_dir(tmp_path, data_dir, probe, clock, monkeypatch):
+    """6: 새로 생기는 파일은 data/ 아래 .db(+ -wal/-shm)뿐."""
+    from deskmate.recorder import Recorder
+    from deskmate.store import Store
+
+    monkeypatch.chdir(tmp_path)
+    before_tmp, before_root = _files(tmp_path), _files(ROOT)
+
+    store = Store.open(data_dir)
+    recorder = Recorder(make_config(data_dir), store, probe, clock)
+    run_ticks(recorder, clock, 3)
+    created_open = _files(tmp_path) - before_tmp
+    store.close()
+    created = created_open | (_files(tmp_path) - before_tmp)
+
+    assert any(p.name.endswith(".db") for p in created)
+    for path in created:
+        assert path.parent == data_dir, path
+        assert path.name.endswith((".db", ".db-wal", ".db-shm")), path
+    assert _files(ROOT) - before_root == set()
+
+
+def test_excluded_title_not_on_disk(data_dir, probe, clock):
+    """7: 제외한 앱의 앞 창 제목·곡 제목은 DB 바이트에도 없다."""
+    from deskmate.models import AudioSource
+    from deskmate.recorder import Recorder
+    from deskmate.store import Store
+
+    from conftest import all_records
+
+    window_secret, song_secret = "비밀대화방-XYZZY", "비밀곡제목-PLUGH"
+    cfg = make_config(data_dir, exclude_apps=("KakaoTalk.exe",))
+    probe.app, probe.title = "kakaotalk.exe", window_secret
+    probe.audio = (AudioSource("kakaotalk.exe", song_secret),)
+
+    store = Store.open(data_dir)
+    run_ticks(Recorder(cfg, store, probe, clock), clock, 3)
+    rows = all_records(store)
+    store.close()
+
+    assert len(rows) == 3
+    for row in rows:
+        assert (row.app, row.title) == ("kakaotalk.exe", None)
+        assert [(a.app, a.title) for a in row.audio] == [("kakaotalk.exe", None)]
+    raw = db_bytes(data_dir)
+    assert window_secret.encode() not in raw
+    assert song_secret.encode() not in raw
