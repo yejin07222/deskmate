@@ -66,8 +66,7 @@ def launch(store, cfg, key, now, open_windows, opener, source="start", only=None
     env = environment.build(store, key)
     opened = open_items(cfg, open_windows)
     companions = {("program", app) for app, _ in env.programs}
-    if source == "start":  # 이어하기는 창만 다시 연다
-        session.start(store, key, now)
+    session.start(store, key, now)  # 이어하기 수락도 "시작"과 같다
 
     rows = [("already_open", item, "companion" if item in companions else "")
             for item in sorted(opened[0])]
