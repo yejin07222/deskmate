@@ -140,3 +140,20 @@ def test_wipe_removes_stage3_tables(tmp_path):
 
     assert {t: _count(data_dir, t) for t in STAGE3_TABLES} == dict.fromkeys(STAGE3_TABLES, 0)
     assert "지울값-STAGE3".encode() not in db_bytes(data_dir)
+
+
+# 4단계 — W
+def test_wipe_removes_web_tabs(tmp_path):
+    project = copy_project(tmp_path)
+    data_dir = project / "data"
+    _seed_todos(data_dir)
+    insert(data_dir, "web_tabs", todo_key="my:1", app="whale.exe", title="지울탭-STAGE4",
+           kind="front", first_ts=T0.isoformat(), last_ts=T0.isoformat(), ticks=1,
+           url="https://site.example.com/지울주소-STAGE4", tries=0)
+
+    result = run_cli(project, "wipe", "--yes")
+    assert result.returncode == 0, result.stderr
+
+    assert _count(data_dir, "web_tabs") == 0
+    raw = db_bytes(data_dir)
+    assert "지울탭-STAGE4".encode() not in raw and "지울주소-STAGE4".encode() not in raw

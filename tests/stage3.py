@@ -78,9 +78,11 @@ class Opener:
     def __init__(self, failing=()):
         self.opened = []
         self.failing = set(failing)
+        self.programs = {}  # 주소를 어느 브라우저로 열라고 했는지
 
-    def __call__(self, target):
+    def __call__(self, target, program=None):
         self.opened.append(target)
+        self.programs[target] = program
         if target in self.failing:
             raise OSError("가짜 실패")
 

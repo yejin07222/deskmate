@@ -43,7 +43,9 @@ class FakeProbe:
     def sample(self):
         from deskmate.models import Sample
 
-        return Sample(ts=self.clock.now(), app=self.app, title=self.title,
+        extra = {name: getattr(self, name) for name in ("media", "media_error")
+                 if hasattr(self, name)}
+        return Sample(**extra, ts=self.clock.now(), app=self.app, title=self.title,
                       idle_seconds=self.idle, locked=self.locked, audio=self.audio,
                       windows=getattr(self, "windows", ()))
 
@@ -55,6 +57,9 @@ def make_config(data_dir, **overrides):
     # 테스트가 실제 문서·다운로드·바탕 화면을 뒤지지 않게 비운다.
     if hasattr(config, "search_folders"):
         overrides.setdefault("search_folders", ())
+    # 실제 방문 기록을 읽지 않게 비운다.
+    if hasattr(config, "browser_history_dirs"):
+        overrides.setdefault("browser_history_dirs", ())
     return dataclasses.replace(config, data_dir=data_dir, **overrides)
 
 

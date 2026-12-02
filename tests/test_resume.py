@@ -142,3 +142,29 @@ def test_accept_starts_the_task(case):
     case.run(1)
     last = case.store.activity_between(case.clock.now().replace(hour=0), case.clock.now())[-1]
     assert (last.category, last.todo_key) == ("task", case.key)
+
+
+# 4단계 — 22-H, 22-J
+@pytest.mark.parametrize("browser_open", [False, True])
+def test_web_only_when_browser_closed(tmp_path, cfg, store, probe, clock, browser_open):
+    from deskmate import resume
+    from stage4 import Web, web_opened
+
+    offers = []
+    web = Web(tmp_path / "web", cfg, store, probe, clock,
+              notify=lambda *args: offers.append(args))
+    web.start()
+    web.see("page", 6, address="https://site.example.com/p?token=SECRET&page=2")
+    web.resolve()
+    left = (web.window("전혀 다른 탭"),) if browser_open else ()
+    show(probe, web.blank, *left)
+    probe.idle = 600.0
+    web.run(6)
+    probe.idle = 0.0
+    web.run(1)
+
+    assert len(offers) == (0 if browser_open else 1)
+    opener = Opener()
+    resume.accept(store, cfg, web.key, clock.now(), left, opener)
+    expected = [] if browser_open else ["https://site.example.com/p?page=2"]
+    assert web_opened(opener) == expected

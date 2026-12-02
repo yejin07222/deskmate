@@ -1,4 +1,6 @@
 """요구사항 6, 7 — 저장 위치와 디스크에 남는 내용."""
+import pytest
+
 from conftest import ROOT, db_bytes, make_config, run_ticks
 
 SKIP = {".git", ".venv", "__pycache__", ".pytest_cache"}
@@ -111,4 +113,67 @@ def test_excluded_window_text_never_reaches_db(data_dir, store, probe, clock):
     raw = db_bytes(data_dir)
     assert b"visible.docx" in raw  # 걸리지 않은 창은 남고 틱도 버리지 않는다
     for secret in (b"chatsecret-QQQ", b"hidden-ZZZ", b"SecretApp"):
+        assert secret not in raw, secret
+
+
+# 4단계 — 22-F, 22-J
+@pytest.mark.parametrize("where", ["url", "encoded_url", "removed_value"])
+def test_excluded_word_in_history_never_reaches_db(tmp_path, data_dir, store, probe, clock, where):
+    """22-F: 주소가 걸리면 행도 지운다."""
+    from urllib.parse import quote
+
+    from stage4 import Web
+
+    cfg = make_config(data_dir, exclude_words=("SecretApp", "비밀일기"))
+    web = Web(tmp_path / "web", cfg, store, probe, clock)
+    address = "https://site.example.com/MARK-XYZZY"
+    if where == "url":
+        address += "/SecretApp"
+    elif where == "encoded_url":
+        address += "?q=" + quote("비밀일기")
+    else:  # 46번 검사는 지우기 전 주소에 한다
+        address += "?token=SecretApp"
+    web.visit(address, "가짜 문서")
+    web.start()
+    web.tab("가짜 문서", 1)
+    web.resolve()
+
+    assert store.web_tabs() == []
+    raw = db_bytes(data_dir)
+    for secret in (b"MARK-XYZZY", b"secretapp", quote("비밀일기").encode(), "비밀일기".encode()):
+        assert secret.lower() not in raw.lower(), secret
+
+
+def test_excluded_tab_title_never_reaches_db(tmp_path, data_dir, store, probe, clock):
+    """22-F"""
+    from stage4 import Web
+
+    web = Web(tmp_path / "web", make_config(data_dir, exclude_words=("SecretApp",)),
+              store, probe, clock)
+    web.start()
+    web.see("SecretApp 탭-XYZZY", 1)
+    web.resolve()
+
+    assert store.web_tabs() == []
+    assert b"XYZZY" not in db_bytes(data_dir)
+
+
+def test_removed_url_values_never_reach_db(tmp_path, data_dir, store, probe, clock):
+    """22-J"""
+    from stage4 import Web, web_opened
+
+    web = Web(tmp_path / "web", make_config(data_dir), store, probe, clock)
+    web.start()
+    web.see("가짜 문서", 2, address="https://user:PASS-QQQ@site.example.com/p"
+                                "?access_token=TOK-ZZZ&page=2#FRAG-WWW")
+    web.resolve()
+    web.close()
+    opener, number = web.launch()
+
+    cleaned = "https://site.example.com/p?page=2"
+    assert web_opened(opener) == [cleaned]
+    items = {r["item"] for r in store.launch_items(number) if r["kind"] == "web"}
+    assert items == {cleaned}
+    raw = db_bytes(data_dir)
+    for secret in (b"PASS-QQQ", b"TOK-ZZZ", b"FRAG-WWW"):
         assert secret not in raw, secret

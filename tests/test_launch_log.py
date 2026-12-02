@@ -131,3 +131,104 @@ def test_incomplete(desk, cfg, store, probe, clock, kind):
         store.add_event(clock.now(), "stop")
 
     assert launch_metrics.measure(store, launch_id).incomplete is True
+
+
+# 4단계 — 웹 주소의 측정
+@pytest.fixture
+def web(tmp_path, cfg, store, probe, clock):
+    from stage4 import Web
+
+    return Web(tmp_path / "web", cfg, store, probe, clock)
+
+
+def _w(name):
+    from stage4 import url
+
+    return ("web", url(name))
+
+
+def _web_setup(web):
+    """지난번: a, b 를 앞에 두고, music 은 소리만 냈고, glance 는 스쳤다."""
+    from deskmate.models import AudioSource
+
+    web.start()
+    web.visit(_w("music")[1], "music")
+    web.probe.audio = (AudioSource("whale.exe", "music - Whale"),)
+    web.see("a", 3)
+    web.probe.audio = ()
+    web.see("b", 2)
+    web.see("glance", 0.25)
+    web.resolve()
+    web.close()
+
+
+def test_web_launch_is_logged(web):
+    """M-A"""
+    from stage4 import url
+
+    _web_setup(web)
+    _, number = web.launch((web.window("a"),), Opener(failing={url("b")}))
+    sets = _sets(web.store, number)
+
+    assert sets["ours"][_w("b")] == "failed"
+    assert sets["ours"][_w("music")] == "ok"
+    assert _w("a") in sets["already_open"] and _w("a") not in sets["ours"]
+    assert set(sets["all_previous"]) >= {_w(n) for n in ("a", "b", "glance", "music")}
+
+
+def test_web_measure(web):
+    """M-B: a 만 앞에 두고, 새 주소 하나를 1분 넘게, 하나는 스치듯 본다."""
+    from deskmate import launch_metrics
+
+    _web_setup(web)
+    _, number = web.launch((web.blank,))
+    web.see("a", 2)
+    web.see("extra", 2)
+    web.see("skim", 0.25)
+    web.tab("a", 7)
+    web.resolve()
+    result = launch_metrics.measure(web.store, number)
+
+    assert {i for i in result.added if i[0] == "web"} == {_w("extra")}
+    assert ("program", "whale.exe") not in result.added
+    assert {i for i in result.redo_missed if i[0] == "web"} == {_w("extra")}
+    assert {i for i in result.ours_unneeded if i[0] == "web"} == {_w("b")}
+    assert {_w("b"), _w("glance")} <= set(result.redo_unneeded)
+    assert _w("a") not in result.redo_unneeded
+    assert _w("music") not in result.redo_unneeded
+    assert result.web_unresolved == 0
+    assert result.incomplete is False
+
+
+def test_web_closed_fast_only_when_every_window_closed(web):
+    """M-B"""
+    from deskmate import launch_metrics
+
+    _web_setup(web)
+    _, number = web.launch((web.blank,))
+    web.tab("a", 0.5)
+    show(web.probe, web.blank)
+    web.run(2)
+    assert {_w("a"), _w("b")} <= set(launch_metrics.measure(web.store, number).closed_fast)
+
+
+def test_web_still_open_browser_is_not_closed_fast(web):
+    """M-B"""
+    from deskmate import launch_metrics
+
+    _web_setup(web)
+    _, number = web.launch((web.blank,))
+    web.tab("a", 3)
+    result = launch_metrics.measure(web.store, number)
+    assert not {i for i in result.closed_fast if i[0] == "web"}
+
+
+def test_web_unresolved_is_counted(web):
+    """M-C"""
+    from deskmate import launch_metrics
+
+    _web_setup(web)
+    _, number = web.launch((web.blank,))
+    web.tab("방문 기록에 없는 탭", 2)
+    web.resolve()
+    assert launch_metrics.measure(web.store, number).web_unresolved == 1

@@ -112,3 +112,150 @@ def test_one_failure_does_not_stop_others(desk, cfg, store, probe, clock):
 
     _launch(cfg, store, clock, key, opener=opener)
     assert len(opener.opened) == 3
+
+
+# 4단계 — 22-G, 22-J
+@pytest.fixture
+def web(tmp_path, cfg, store, probe, clock):
+    from stage4 import Web
+
+    return Web(tmp_path / "web", cfg, store, probe, clock)
+
+
+def _web_launch(web, **kwargs):
+    from stage4 import web_opened
+
+    web.resolve()
+    web.close()
+    opener, _ = web.launch(**kwargs)
+    return web_opened(opener), opener
+
+
+@pytest.mark.parametrize("app", ["whale.exe", "chrome.exe"])
+def test_web_opens_in_original_browser(web, app):
+    """22-G"""
+    from stage4 import url
+
+    web.start()
+    web.see("page", 2, app)
+    opened, opener = _web_launch(web)
+    assert opened == [url("page")]
+    assert opener.programs[url("page")] == web.exe[app]
+
+
+def test_web_top_five_over_one_minute_plus_one_sound_tab(web):
+    """22-G: 결정 2"""
+    from deskmate.models import AudioSource
+    from stage4 import url
+
+    web.start()
+    web.visit(url("music"), "music")
+    web.probe.audio = (AudioSource("whale.exe", "music - Whale"),)
+    web.see("short", 0.5)
+    web.see("p1", 1)
+    web.probe.audio = ()
+    for number in range(2, 7):
+        web.see(f"p{number}", number)
+
+    opened, _ = _web_launch(web)
+    assert set(opened) == {url(n) for n in ("p2", "p3", "p4", "p5", "p6", "music")}
+    assert len(opened) == 6
+
+
+def test_web_time_is_summed_per_address(web):
+    """22-G"""
+    from stage4 import url
+
+    web.start()
+    web.see("page", 0.5)
+    web.see("other", 0.25)
+    web.tab("page", 0.5)
+    assert _web_launch(web)[0] == [url("page")]
+
+
+def test_web_only_last_session(web):
+    """22-G: 30분 넘게 끊기면 다른 구간."""
+    from stage4 import url
+
+    web.start()
+    web.see("old", 2)
+    web.close()
+    web.start()
+    web.see("new", 2)
+    assert _web_launch(web)[0] == [url("new")]
+
+
+def test_web_youtube_keeps_v_list_and_latest_per_list(web):
+    base = "https://www.youtube.com/watch"
+    web.start()
+    web.see("first", 3, address=f"{base}?v=aaa&list=PLfake&index=1&t=30s")
+    web.see("second", 2, address=f"{base}?v=bbb&list=PLfake&index=2")
+    assert _web_launch(web)[0] == [f"{base}?v=bbb&list=PLfake"]
+
+
+def test_web_same_as_lms_url_is_opened_once(tmp_path, cfg, data_dir, store, probe, clock):
+    from stage4 import Web
+
+    web = Web(tmp_path / "web", cfg, store, probe, clock)
+    web.key = _lms(data_dir)
+    web.start()
+    web.see("page", 2, address=URL)
+    _, opener = _web_launch(web)
+    assert opener.opened.count(URL) == 1
+
+
+@pytest.mark.parametrize("bad", [
+    "file:///C:/x.exe", "javascript:alert(1)", "chrome://settings", "whale://settings",
+    "https://a.example.com/x y", 'https://a.example.com/"x', "https://a.example.com/'x",
+    "https://a.example.com/x\n", "https:///nohost", "https://a.example.com/SecretApp"])
+def test_web_never_opens_bad_values(tmp_path, data_dir, store, probe, clock, bad):
+    """22-G: 저장된 값도 열기 직전에 다시 검사한다."""
+    from lms_fakes import query
+    from stage4 import Web
+
+    cfg = make_config(data_dir, lms_url=BASE, exclude_words=("SecretApp",))
+    web = Web(tmp_path / "web", cfg, store, probe, clock)
+    web.start()
+    web.see("page", 2)
+    web.resolve()
+    query(data_dir, "UPDATE web_tabs SET url = ?", (bad,))
+    web.close()
+    opener, _ = web.launch()
+    assert bad not in opener.opened
+
+
+def test_web_skips_tab_already_in_front(web):
+    """22-G"""
+    from stage4 import url, web_opened
+
+    web.start()
+    web.see("shown", 2)
+    web.see("hidden", 2)
+    web.resolve()
+    web.close()
+    opener, _ = web.launch((web.window("shown"),))
+
+    assert web_opened(opener) == [url("hidden")]
+
+
+def test_web_unresolved_tab_is_not_opened(web):
+    web.start()
+    web.tab("no history", 2)
+    assert _web_launch(web)[0] == []
+
+
+def test_web_page_resolves_before_opening(web, clock):
+    """작업 환경과 열기: /start 전에 주소를 찾는다."""
+    from urllib.parse import urlencode
+
+    from deskmate import web as page
+    from stage4 import url, web_opened
+
+    web.start()
+    web.see("page", 2)
+    web.close()
+    opener = Opener()
+    app = page.App(web.store, web.cfg, clock, opener, lambda: (), resolve=web.resolve)
+    app.handle("POST", "/start", {"Host": f"127.0.0.1:{web.cfg.web_port}"},
+               urlencode({"token": app.token, "key": web.key}).encode())
+    assert web_opened(opener) == [url("page")]
