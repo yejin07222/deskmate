@@ -1,0 +1,64 @@
+"""설정 파일(config.toml) 읽기."""
+import dataclasses
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+CONFIG_PATH = PROJECT_ROOT / "config.toml"
+
+
+class ConfigError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Config:
+    interval_sec: int = 5
+    idle_threshold_sec: int = 180
+    long_idle_sec: int = 3600
+    audio_peak_threshold: float = 0.001
+    exclude_apps: tuple[str, ...] = ()
+    study_programs: tuple[str, ...] = ()
+    study_title_patterns: tuple[str, ...] = ("강의", "과제", "lecture")
+    study_extensions: tuple[str, ...] = (
+        ".pdf", ".ppt", ".pptx", ".doc", ".docx", ".hwp", ".hwpx", ".ipynb")
+    hotkey_pause: str = "ctrl+alt+shift+p"
+    hotkey_hand_study: str = "ctrl+alt+shift+h"
+    data_dir: Path = PROJECT_ROOT / "data"
+
+
+def _convert(key, value, default):
+    if key == "data_dir":
+        if isinstance(value, str) and value:
+            return PROJECT_ROOT / value  # 절대 경로면 그대로 유지된다
+    elif isinstance(default, tuple):
+        if isinstance(value, list) and all(isinstance(v, str) for v in value):
+            return tuple(value)
+    elif isinstance(default, str):
+        if isinstance(value, str):
+            return value
+    elif isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+        if isinstance(default, float) or isinstance(value, int):
+            return value
+    raise ConfigError(f"설정 값이 잘못됨: {key}")
+
+
+def load_config(path: Path | None = None) -> Config:
+    """path 가 없거나 파일이 없으면 기본값."""
+    config = Config()
+    if path is None or not Path(path).exists():
+        return config
+    try:
+        with open(path, "rb") as f:
+            raw = tomllib.load(f)
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
+        raise ConfigError(f"설정 파일 문법 오류: {e}") from e
+
+    known = {f.name for f in dataclasses.fields(Config)}
+    changes = {}
+    for key, value in raw.items():
+        if key not in known:
+            raise ConfigError(f"알 수 없는 설정 키: {key}")
+        changes[key] = _convert(key, value, getattr(config, key))
+    return dataclasses.replace(config, **changes)

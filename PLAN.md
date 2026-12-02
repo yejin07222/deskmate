@@ -161,7 +161,7 @@ deskmate/
 ### 입력 없는 시간 질문 — `idle_review.py`
 | 함수 | 입력 | 출력 / 규칙 |
 |---|---|---|
-| `find_idle_span(store, now, cfg)` | – | `IdleSpan(start, end) \| None`. 마지막 레코드가 `active`이고 바로 앞에 `lock/sleep/idle_away/idle_study`가 이어진 구간이 `long_idle_sec`(1시간)을 넘으면 반환. `hand_study` 구간 제외. 이미 `idle_questions`에 있으면 `None`. |
+| `find_idle_span(store, now, cfg)` | – | `IdleSpan(start, end) \| None`. 마지막 레코드가 `active`이고 바로 앞에 `lock/sleep/idle_away/idle_study`가 이어진 구간이 있고, 마지막 입력부터 `long_idle_sec`(1시간)을 넘으면 반환 (`idle_*`로 시작하는 구간은 `idle_threshold_sec`를 더해 계산). `hand_study` 구간 제외. 이미 `idle_questions`에 있으면 `None`. |
 | `review_return(store, span, answer)` | 구간, `True/False/None` | `True` → 구간 전체 `reading/user_confirmed`, `False` → `away/user_confirmed`, `None`(창 닫음) → 변경 없음. 어느 경우든 `idle_questions`에 기록 → 다시 묻지 않음. 수정 행 수 반환. |
 | `ask_dialog.ask_study(span)` | – | 별도 프로세스로 tkinter 창. 종료 코드 0=예, 1=아니오, 2=닫음 → `True/False/None`. **기록 루프를 막지 않도록 워커 스레드에서 호출.** (윈도우 알림 버튼은 6단계.) |
 
@@ -217,7 +217,7 @@ deskmate/
 2. **"소리를 내고 있다"의 정의:** 세션이 활성이고, 뮤트가 아니며, 그 순간 출력 피크가 임계값(`audio_peak_threshold`, 기본 0.001)을 넘을 때. 일시정지된 영상·무음 탭은 제외. 5초에 한 번 샘플이라 곡 사이 무음에 걸리면 한 틱 누락될 수 있다 (분석 단계에서 앞뒤 틱으로 보정).
 3. **손공부 모드 vs 잠금·절전.** 3번은 잠금·절전을 무조건 "자리 비움", 5번은 "끌 때까지 입력이 없어도 공부"라 충돌한다. **손공부 모드가 이긴다**로 가정 (직접 켠 선언이고, 종이 필기 중 화면이 잠기는 게 흔한 상황). 반대로 하려면 `decide_presence` 우선순위만 바꾸면 된다.
 4. **"공부 자료" 판정은 1단계에서 설정 기반**(프로그램·제목 패턴·확장자). 과제 파일 이름 비교는 Canvas가 붙는 2~3단계에서 `known_files` 인자로 추가.
-5. **`wipe` 범위:** 1단계에서는 사용 기록 테이블(`records/audio/events/idle_questions`)과 상태. 이후 과제·계획 같은 파생 데이터가 생기면 범위를 다시 정한다.
+5. **`wipe` 범위:** 1단계에서는 사용 기록 테이블(`records/audio/events/idle_questions`)과 상태. 단, 일시정지 상태는 유지한다. 이후 과제·계획 같은 파생 데이터가 생기면 범위를 다시 정한다.
 6. **자동 시작은 시작 폴더가 아니라 작업 스케줄러** (실패 시 재시작). 크래시 루프 방지로 감독자에 지수 백오프.
 7. **다이얼로그는 tkinter 별도 프로세스.** 토스트 알림과 버튼은 6단계에서.
 8. **`config.toml`은 개인 설정(제외 앱 이름 등)이라 gitignore**, 커밋은 `config.example.toml`만.
