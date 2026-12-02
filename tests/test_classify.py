@@ -40,7 +40,7 @@ TABLE = [
     ("가짜 보고서 작성 발표자료", "active", None, "task", LONGER, 3),
     ("가짜과목A 가짜 보고서 작성 발표자료", "active", None, "task", LONG, 3),
     ("가짜 보고서 작성 발표자료", "active", LONG, "task", LONG, 3),
-    ("과제1 - Word", "active", None, "rest", None, 8),
+    ("과제1 - Word", "active", None, "study", None, 7),
     ("퀴즈 모음", "active", None, "rest", None, 8),
     ("넷플릭스", "active", LONG, "rest", None, 4),
     ("검색 결과 - Chrome", "active", LONG, "task", LONG, 5),
