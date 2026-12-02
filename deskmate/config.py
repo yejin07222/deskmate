@@ -28,6 +28,9 @@ class Config:
     hotkey_hand_study: str = "ctrl+alt+shift+h"
     data_dir: Path = PROJECT_ROOT / "data"
     lms_url: str = ""
+    web_port: int = 8765
+    rest_words: tuple[str, ...] = (
+        "넷플릭스", "netflix", "LeagueClient.exe", "League of Legends.exe")
 
 
 def _convert(key, value, default):

@@ -3,7 +3,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-from . import control, idle_review
+from . import control, idle_review, session
 from .models import ACTIVE, AWAY, EXCLUDED, KST, READING, AudioSource, Record
 from .presence import decide_presence
 from .privacy import has_excluded_word, redact_title
@@ -33,13 +33,14 @@ class Recorder:
 
         sample = self.probe.sample()
         hand_study = control.is_hand_study(self.store)
-        self._fill_gap(sample.ts, hand_study)
+        filled = self._fill_gap(sample.ts, hand_study)
 
         if self._is_excluded(sample):
             # 시각만 남긴다. 앱, 제목, 소리, 걸린 단어는 저장하지 않는다.
             record = Record(sample.ts, "", None, EXCLUDED, EXCLUDED)
             self.store.insert_records([record])
             self._last_ts = sample.ts
+            session.process(self.store, self.cfg, filled + [record])
             return record
 
         exclude = self.cfg.exclude_apps
@@ -55,6 +56,7 @@ class Recorder:
                         for a in sample.audio))
         self.store.insert_records([record])
         self._last_ts = sample.ts
+        session.process(self.store, self.cfg, filled + [record])
 
         if self.ask is not None and presence == ACTIVE:
             self._review_idle(sample.ts)
@@ -71,11 +73,11 @@ class Recorder:
         last = self._last_ts
         interval = self.cfg.interval_sec
         if last is None or (now - last).total_seconds() <= 3 * interval:
-            return
+            return []
         # 틱 사이에 일시정지·재개가 있었으면 채우지 않는다.
         if any(e.kind in ("pause", "resume") and e.ts > last
                for e in self.store.events_between(last, now)):
-            return
+            return []
         presence, reason = (READING, "hand_study") if hand_study else (AWAY, "sleep")
         limit = now - timedelta(seconds=interval / 2)
         rows = []
@@ -84,6 +86,7 @@ class Recorder:
             rows.append(Record(ts, "", None, presence, reason))
             ts += timedelta(seconds=interval)
         self.store.insert_records(rows)
+        return rows
 
     def _review_idle(self, now):
         span = idle_review.find_idle_span(self.store, now, self.cfg)

@@ -15,6 +15,24 @@ class AudioSource:
 
 
 @dataclass(frozen=True)
+class Window:
+    """보이는 최상위 창 하나."""
+    app: str
+    exe_path: str
+    title: str | None
+
+
+@dataclass(frozen=True)
+class Activity:
+    """틱 하나의 해석. file 은 맨 앞 창의 파일 이름."""
+    ts: datetime
+    category: str | None
+    todo_key: str | None
+    rule: int
+    file: str | None = None
+
+
+@dataclass(frozen=True)
 class Sample:
     """프로브가 한 순간에 읽은 원본. 그대로 저장하지 않는다."""
     ts: datetime
@@ -23,6 +41,7 @@ class Sample:
     idle_seconds: float
     locked: bool
     audio: tuple[AudioSource, ...] = ()
+    windows: tuple["Window", ...] = ()
 
 
 @dataclass(frozen=True)

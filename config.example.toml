@@ -25,3 +25,10 @@ data_dir = "data"
 
 # Canvas LMS 주소 (https). 토큰은 여기 말고 .env 의 CANVAS_TOKEN 에 넣는다.
 lms_url = "https://canvas.example.com"
+
+
+# "시작"한 일이 있을 때만 쓴다. 제목이나 프로그램 이름에 걸리면 휴식. 적으면 기본값을 대신한다.
+rest_words = ["넷플릭스", "netflix", "LeagueClient.exe", "League of Legends.exe"]
+
+# "시작" 버튼이 있는 로컬 페이지의 포트
+web_port = 8765

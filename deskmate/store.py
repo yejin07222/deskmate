@@ -1,10 +1,11 @@
 """SQLite 저장소. 기록은 data_dir 아래 DB 파일에만 남긴다."""
+import contextlib
 import sqlite3
 import threading
 from datetime import datetime
 from pathlib import Path
 
-from .models import KST, AudioSource, Event, Record
+from .models import KST, Activity, AudioSource, Event, Record
 
 DB_NAME = "deskmate.db"
 
@@ -18,6 +19,11 @@ CREATE TABLE IF NOT EXISTS events(ts TEXT NOT NULL, kind TEXT NOT NULL, detail T
 CREATE TABLE IF NOT EXISTS state(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS idle_questions(
     start_ts TEXT PRIMARY KEY, end_ts TEXT NOT NULL, asked_ts TEXT NOT NULL, answer INTEGER);
+CREATE TABLE IF NOT EXISTS activity(
+    ts TEXT PRIMARY KEY, category TEXT, todo_key TEXT, rule INTEGER NOT NULL, file TEXT);
+CREATE TABLE IF NOT EXISTS task_files(
+    todo_key TEXT NOT NULL, name TEXT NOT NULL, linked_ts TEXT NOT NULL,
+    PRIMARY KEY(todo_key, name));
 CREATE TABLE IF NOT EXISTS courses(
     id INTEGER PRIMARY KEY, name TEXT NOT NULL, active INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS assignments(
@@ -34,7 +40,7 @@ CREATE TABLE IF NOT EXISTS todo_done(
     key TEXT PRIMARY KEY, done INTEGER NOT NULL, changed_ts TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS lms_state(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
-TABLES = ("records", "audio", "events", "state", "idle_questions")
+TABLES = ("records", "audio", "events", "state", "idle_questions", "activity", "task_files")
 # 할 일과 LMS 내용. 기본 wipe 는 남기고 wipe --all 만 지운다.
 TODO_TABLES = ("courses", "assignments", "announcements", "tasks", "todo_done", "lms_state")
 
@@ -68,6 +74,48 @@ class Store:
     def close(self):
         with self._lock:
             self._db.close()
+
+    @contextlib.contextmanager
+    def locked(self):
+        """여러 호출을 다른 스레드가 끼어들지 못하게 묶는다."""
+        with self._lock:
+            yield
+
+    def add_activities(self, activities):
+        with self._lock, self._db:
+            self._db.executemany(
+                "INSERT OR IGNORE INTO activity VALUES (?, ?, ?, ?, ?)",
+                [(to_text(a.ts), a.category, a.todo_key, a.rule, a.file) for a in activities])
+
+    def activity_between(self, start, end) -> list[Activity]:
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT * FROM activity WHERE ts BETWEEN ? AND ? ORDER BY ts",
+                (to_text(start), to_text(end)))
+            return [Activity(from_text(r[0]), *r[1:]) for r in rows]
+
+    def confirm_activity(self, start, end, studied: bool):
+        """"공부했나요?" 답으로 바뀐 기록의 분류도 바꾼다."""
+        sql = ("UPDATE activity SET category = ?, todo_key = NULL, rule = ? "
+               "WHERE ts BETWEEN ? AND ? "
+               "AND ts IN (SELECT ts FROM records WHERE reason = 'user_confirmed')")
+        if studied:
+            sql += " AND category = 'away'"  # 이미 할 일로 분류된 틱은 둔다
+        with self._lock, self._db:
+            self._db.execute(sql, ("study" if studied else "away", 7 if studied else 2,
+                                   to_text(start), to_text(end)))
+
+    def link_file(self, todo_key, name, ts):
+        with self._lock, self._db:
+            self._db.execute("INSERT OR IGNORE INTO task_files VALUES (?, ?, ?)",
+                             (todo_key, name, to_text(ts)))
+
+    def task_files(self) -> dict[str, set[str]]:
+        """{파일 이름: 연결된 할 일 key}"""
+        links = {}
+        for row in self._rows("SELECT name, todo_key FROM task_files"):
+            links.setdefault(row["name"], set()).add(row["todo_key"])
+        return links
 
     def insert_records(self, records) -> int:
         inserted = 0

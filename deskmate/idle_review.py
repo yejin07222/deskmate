@@ -43,5 +43,6 @@ def review_return(store, span: IdleSpan, answer: bool | None) -> int:
         presence = READING if answer else AWAY
         changed = store.update_span(span.start, span.end, presence, "user_confirmed",
                                     only_reasons=IDLE_REASONS)
+        store.confirm_activity(span.start, span.end, answer)
     store.add_idle_question(span.start, span.end, datetime.now(KST), answer)
     return changed
