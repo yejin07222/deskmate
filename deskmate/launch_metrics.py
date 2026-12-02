@@ -77,9 +77,11 @@ def measure(store, launch_id) -> Metrics:
              if seconds >= environment.TAB_MIN_SEC}
     # "시작"과 같은 초의 틱은 새 구간이 되므로 그 직전까지를 본다.
     before = began - timedelta(seconds=1)
-    sound = environment.build(store, launch["todo_key"], before).sound_url
-    if sound:
-        companions.add(("web", sound))
+    env = environment.build(store, launch["todo_key"], before)
+    if env.sound_url:
+        companions.add(("web", env.sound_url))
+    # 주소 때문에 따로 켜지 않은 작업 동반 브라우저는 기록에 없어도 작업 동반이다.
+    companions |= {("program", app) for app, _ in env.programs if app in BROWSERS}
 
     added = seen - ours - sets["already_open"]
     if any(kind in ("url", "web") for kind, _ in ours):  # 우리가 연 주소 때문에 뜬 브라우저

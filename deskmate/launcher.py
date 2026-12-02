@@ -52,16 +52,18 @@ def targets(store, cfg, env) -> list[tuple]:
 
     result = [(("file", name), path) for name, path in env.files
               if clean(path) and os.path.splitext(path)[1].lower() in _OPENABLE]
+    web = [(url, app) for url, app in env.web if _safe_web_url(url, cfg.exclude_words)]
+    # 주소를 열 브라우저는 따로 켜지 않는다 (빈 창이 하나 더 뜬다).
+    browsers = {app for _, app in web}
     result += [(("program", app), path) for app, path in env.programs
-               if clean(path) and path.lower().endswith(".exe")]
+               if app not in browsers and clean(path) and path.lower().endswith(".exe")]
     if env.url and _safe_url(env.url, cfg.lms_url):
         result.append((("url", env.url), env.url))
-    for url, app in env.web:
-        if _safe_web_url(url, cfg.exclude_words):
-            exe = store.exe_path(app)
-            if not (clean(exe) and exe.lower().endswith(".exe")):
-                exe = None  # 경로를 모르면 기본 브라우저
-            result.append((("web", url), (url, exe)))
+    for url, app in web:
+        exe = store.exe_path(app)
+        if not (clean(exe) and exe.lower().endswith(".exe")):
+            exe = None  # 경로를 모르면 기본 브라우저
+        result.append((("web", url), (url, exe)))
     return result
 
 
