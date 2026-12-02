@@ -283,3 +283,127 @@ REQUIREMENTS.md 46번 문장은 한글 포함 일치로 이미 고쳤다(커밋 
 ### 확인
 - `scripts/py.sh -m pytest` 전부 통과.
 - 실제 `config.toml`이나 `data/`를 읽는 `run`·`status`는 실행하지 않는다. 실기 확인은 사용자가 가짜 단어를 직접 넣고 한다.
+
+---
+
+## DeskMate 2단계 계획 — 과제와 일정 (요구사항 10~13)
+
+### Context
+1단계는 사용 기록만 쌓는다. 분류·계획·개입에는 "할 일"이 필요하므로, Canvas에서 읽은 과제·공지와 직접 넣은 일을 같은 DB에 모은다. **14, 15번([선택])은 제외.**
+
+이 절은 계획만이며, 구현은 별도 지시 후, 테스트 작성 → 실패 확인 → 구현 순서로 한다.
+
+원칙
+- `.env` 내용은 읽거나 출력하지 않는다. 코드가 실행 중에 `CANVAS_TOKEN`만 읽는다. 개발 중 `config.toml`도 열지 않는다.
+- 테스트는 가짜 응답, 가짜 토큰, 가짜 과목명, 임시 `.env`만 쓴다. 실제 LMS에 접속하지 않는다.
+- 새 외부 패키지 없음 (`urllib`).
+- 학교 주소는 코드·예시 파일에 넣지 않는다(요구사항 50). 예시는 `https://canvas.example.com`.
+
+### 합격 기준
+
+| # | 기준 | 테스트 |
+|---|---|---|
+| 10-A | 가짜 응답으로 `sync` 하면 과목, 과제(이름·마감·페이지 주소), 제출 여부, 공지(제목·본문·게시 시각)가 저장된다 | `test_lms_sync.py` |
+| 10-B | `Link: rel="next"`로 나뉜 응답을 끝까지 읽는다 | `test_canvas.py` |
+| 10-C | 주소는 `config.toml`의 `lms_url`, 토큰은 `.env`의 `CANVAS_TOKEN`에서만 읽는다. 따옴표, BOM, CRLF 허용. 없으면 키 이름만 알리는 오류 | `test_config.py`, `test_envfile.py` |
+| 10-D | 토큰이 DB 바이트, 표준 출력·오류, 예외 문구에 없다 (401, 네트워크 오류 포함) | `test_canvas.py`, `test_lms_sync.py` |
+| 10-E | `lms_url`이 `https`가 아니면 요청 전에 거부. 다른 호스트의 next 링크·리다이렉트에는 토큰을 보내지 않는다 | `test_canvas.py` |
+| 10-F | 다시 `sync` 해도 중복이 없고 바뀐 마감·제출 상태가 반영된다 | `test_lms_sync.py` |
+| 10-G | 한 과목 조회가 실패해도 나머지 과목은 계속 동기화한다. 실패한 과목은 이전 내용이 그대로 남고, 끝에 실패한 과목 이름을 알리며 종료 코드가 0이 아니다 | `test_lms_sync.py` |
+| 10-H | 수강 목록에 없는 과목은 `active=0`이 되고 그 과제는 할 일 목록(`--all` 포함)에서 숨는다. 저장 내용은 지우지 않으며, 다시 나타나면 `active=1`. 과목 목록 조회가 실패하면 아무것도 바꾸지 않는다 | `test_lms_sync.py`, `test_todos.py` |
+| 10-I | 기본 transport는 리다이렉트를 따라가지 않고 3xx를 그대로 돌려준다 | `test_canvas.py` |
+| 11 | `sync` 전체에서 나간 요청이 모두 GET이고 본문이 없다. 클라이언트에는 메서드를 고르는 인자나 쓰기 함수가 없다 | `test_canvas.py` |
+| 12-A | `2026-12-10T14:59:00Z` → `2026-12-10T23:59:00+09:00`. 날짜가 넘어가는 경우 포함. 마감, 제출, 게시, 동기화 시각 모두 `+09:00` | `test_times.py`, `test_lms_sync.py` |
+| 12-B | 날짜만 있는 값 `2026-12-10` → 그날 23:59 KST (LMS와 직접 입력 모두) | `test_times.py`, `test_todos.py` |
+| 12-C | 마감이 아예 없는 과제는 날짜를 지어내지 않고 "마감 없음"으로 두며 목록 맨 뒤에 둔다 | `test_todos.py` |
+| 13-A | 직접 과제·개인 일정을 추가, 수정, 삭제할 수 있다. LMS 항목은 수정·삭제를 거부한다 | `test_todos.py` |
+| 13-B | LMS 과제와 직접 넣은 일이 **한 목록**에 마감 순으로 나오고, 둘 다 완료 표시와 해제가 된다 | `test_todos.py`, `test_cli_todo.py` |
+| 13-C | 제출한 LMS 과제는 자동으로 완료로 보인다 (온라인 제출이 없는 과제는 제외) | `test_todos.py` |
+| 13-D | `workflow_state=graded`면 `submitted_at`이 없어도 제출로 저장한다 | `test_lms_sync.py` |
+| 13-E | `submission_types`가 `on_paper`·`none`뿐인 과제는 "온라인 제출 없음"으로 표시되고, 채점돼도 직접 표시하기 전에는 완료가 아니다 | `test_todos.py`, `test_cli_todo.py` |
+| 13-F | 직접 표시·해제한 뒤(`changed_ts`) 더 늦은 `submitted_at`이 들어오면 완료로 바뀐다. 제출이 더 먼저면 직접 표시한 값이 `sync` 뒤에도 유지된다 | `test_todos.py`, `test_lms_sync.py` |
+| 13-G | LMS에서 없어진 과제는 DB에 남고 "사라짐"으로 표시돼 목록(`--all` 포함)에서 숨는다. 다시 나타나면 표시가 풀리고 완료 표시도 그대로다. 조회에 실패한 과목은 아무것도 "사라짐"이 되지 않는다 | `test_lms_sync.py`, `test_todos.py` |
+| W-A | `wipe`는 사용 기록만 지운다. 직접 넣은 일, 완료 표시, LMS 내용은 남는다 | `test_wipe.py` |
+| W-B | `wipe --all`은 전부 지우고, 지운 제목·본문이 `.db`/`-wal` 바이트에 남지 않는다. 일시정지 상태는 지금처럼 유지한다 | `test_wipe.py` |
+
+### 설계
+
+#### 파일
+| 파일 | 내용 |
+|---|---|
+| `deskmate/config.py` | `Config.lms_url: str = ""` (기존 `_convert`의 str 처리 사용) |
+| `deskmate/envfile.py` (신규) | `load_token(env_path) -> str`. `CANVAS_TOKEN` 줄만 해석 |
+| `deskmate/canvas.py` (신규) | `CanvasClient(base_url, token, transport=None)`: `courses()`, `assignments(course_id)`, `announcements(course_ids, start, end)`. 요청 함수는 GET 하나뿐. `transport`가 없으면 모듈의 `default_transport(request) -> (상태, 헤더, 본문)`을 호출 시점에 찾아 쓰며, 이 함수는 리다이렉트를 따라가지 않는다 |
+| `deskmate/times.py` (신규) | `parse_due(text) -> datetime \| None`. `Z`·오프셋은 KST로 변환, 날짜만 있으면 23:59, 오프셋 없는 시각은 KST로 간주 |
+| `deskmate/lms_sync.py` (신규) | `sync(client, store, now)`: 응답을 저장 형식으로 바꿔 과목 단위 트랜잭션으로 교체. 실패한 과목은 건너뛰고 계속하며, 실패한 과목 이름 목록을 돌려준다 |
+| `deskmate/todos.py` (신규) | `add`, `edit`, `delete`, `set_done`, `list_todos` |
+| `deskmate/store.py` | 새 테이블과 접근 함수, `wipe_all(include_todos=False)` |
+| `deskmate/__main__.py` | `sync`, `todo ...`, `wipe --all`. 토큰 파일 경로는 `ENV_PATH`. `sync`는 실패한 과목이 있으면 이름을 출력하고 0이 아닌 코드로 끝난다 |
+| `config.example.toml` | `lms_url` 예시 |
+
+시각 저장은 기존 `store.to_text` / `from_text`, 시간대는 `models.KST`를 재사용한다.
+
+#### Canvas 요청 (모두 GET, `per_page=100`)
+- `/api/v1/courses?enrollment_state=active`
+- `/api/v1/courses/:id/assignments?include[]=submission`
+- `/api/v1/announcements?context_codes[]=course_<id>&start_date=…&end_date=…` — 기본 조회 기간이 짧으므로 최근 180일을 명시
+
+제출 여부(`submitted`): `workflow_state`가 `graded`이거나, `submitted_at`이 있고 `workflow_state`가 `unsubmitted`가 아니면 제출. 면제(`excused`)는 따로 저장한다.
+
+온라인 제출 없음: `submission_types`의 값이 모두 `on_paper` 또는 `none`.
+
+#### 데이터
+- `courses(id, name, active)` — `sync` 때 수강 목록에 없는 과목은 `active=0`
+- `assignments(id, course_id, name, due_at NULL, url, submitted, excused, submitted_at NULL, graded_at NULL, online, gone)`
+- `announcements(id, course_id, title, message, posted_at)`
+- `tasks(id AUTOINCREMENT, kind 'task'|'event', title, due_at NULL, course NULL)` — 직접 넣은 일
+- `todo_done(key PK, done, changed_ts)` — key는 `lms:<과제id>` / `my:<id>`
+- `lms_state(key, value)` — 마지막 동기화 시각 (`state`와 분리해 기본 `wipe`에 지워지지 않게)
+
+완료 값은 위에서부터 먼저 맞는 규칙을 쓴다.
+1. 온라인 제출이 있는 과제가 제출 상태이고 `submitted_at > changed_ts` → 완료 (LMS를 따름)
+2. `todo_done`이 있으면 그 값
+3. 온라인 제출 없음 → 미완료
+4. 그 외 `submitted or excused`
+
+`submitted`는 완료 값과 따로 둔다(36번은 이 값을 써야 한다). `submitted_at`이 없는 `graded`는 비교할 때 `graded_at`을 대신 쓴다. 직접 넣은 일을 삭제하면 완료 표시도 지우고, id는 재사용하지 않는다.
+
+사라진 과제: 과목의 과제 목록을 끝까지 받은 경우에만, 응답에 없는 과제를 `gone=1`로 표시한다. 지우지 않는다.
+
+LMS에는 아무것도 쓰지 않으므로 완료 표시는 DeskMate 안에만 남는다.
+
+#### CLI
+```
+python.exe -m deskmate sync
+python.exe -m deskmate todo list [--all]          # 기본은 안 끝난 것만
+python.exe -m deskmate todo add "제목" [--due "2026-12-10" | "2026-12-10 15:00"] [--event] [--course 이름]
+python.exe -m deskmate todo edit my:3 [--title …] [--due … | --no-due]
+python.exe -m deskmate todo delete my:3
+python.exe -m deskmate todo done lms:123          # 해제는 undo
+python.exe -m deskmate wipe [--all] [--yes]
+```
+`wipe --all`의 확인 문구에는 직접 넣은 일과 완료 표시가 복구되지 않는다고 적는다.
+
+### 순서
+1. `times`, `config.lms_url`, `envfile` (12, 10)
+2. `store` 새 테이블, `wipe` / `wipe --all` (W)
+3. `todos`와 CLI (13)
+4. `canvas` (10, 11)
+5. `lms_sync`와 `sync` 명령 (10, 12)
+
+각 단계는 테스트 먼저.
+
+### 가정과 범위 밖
+- 온라인 제출 없는 과제가 `graded`가 되면 `submitted`는 참이지만 완료는 직접 표시해야 한다 (1번 요청의 두 규칙이 겹치는 경우).
+- `graded_at` 대체는 `submitted_at`이 없는 채점 과제에도 "LMS를 따라감"을 적용하기 위한 것이다.
+- 미제출로 0점 채점된 과제도 `graded`라서 제출(완료)로 보인다. 다시 해야 하면 `todo undo`로 해제한다.
+- 화면의 체크리스트와 "시작" 버튼(39번)은 나중 단계. 지금은 CLI.
+- `sync`는 수동 실행. 자동 주기 동기화는 계획·개입 단계에서 정한다.
+- 대상은 현재 수강 중인 과목. 목록에서 빠진 과목(`active=0`)의 저장 내용은 지우지 않고 할 일 목록에서만 숨긴다.
+- 기록 제외 단어(46번)는 사용 기록용이라 LMS 내용과 직접 넣은 일에는 적용하지 않는다.
+- 개인 일정도 같은 목록에 넣고 완료 표시를 할 수 있다.
+- 커밋 전 자동 검사(45번)는 이번 범위 아님. `.env`, `config.toml`, `data/`는 이미 gitignore.
+
+### 확인
+- `scripts/py.sh -m pytest` 전부 통과 (기존 테스트 포함). 테스트에서 실제 네트워크 연결을 시도하면 실패하게 막는다.
+- 실제 LMS 확인은 사용자가 직접 한다: `config.toml`에 `lms_url = "<학교 LMS 주소>"` 한 줄을 넣고(`.env`의 토큰은 그대로), `sync` 후 `todo list`를 웹의 LMS와 비교.
