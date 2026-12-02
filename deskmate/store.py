@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS launches(
 CREATE TABLE IF NOT EXISTS launch_items(
     launch_id INTEGER NOT NULL, "set" TEXT NOT NULL, kind TEXT NOT NULL, item TEXT NOT NULL,
     result TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS resume_offers(
+    break_start TEXT NOT NULL, todo_key TEXT NOT NULL, asked_ts TEXT NOT NULL, accepted_ts TEXT);
 CREATE TABLE IF NOT EXISTS courses(
     id INTEGER PRIMARY KEY, name TEXT NOT NULL, active INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS assignments(
@@ -52,7 +54,7 @@ CREATE TABLE IF NOT EXISTS lms_state(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 TABLES = ("records", "audio", "events", "state", "idle_questions", "activity", "task_files",
           "window_spans", "files",
-          "launches", "launch_items")
+          "launches", "launch_items", "resume_offers")
 # 할 일과 LMS 내용. 기본 wipe 는 남기고 wipe --all 만 지운다.
 TODO_TABLES = ("courses", "assignments", "announcements", "tasks", "todo_done", "lms_state")
 
@@ -208,6 +210,29 @@ class Store:
             return None
         rows = self._rows("SELECT url FROM assignments WHERE id = ?", (int(number),))
         return rows[0]["url"] if rows else None
+
+    def add_resume_offer(self, break_start, todo_key, asked):
+        with self._lock, self._db:
+            self._db.execute("INSERT INTO resume_offers VALUES (?, ?, ?, NULL)",
+                             (to_text(break_start), todo_key, to_text(asked)))
+
+    def latest_resume_offer(self) -> dict | None:
+        """가장 최근 제안. 이미 수락했으면 None."""
+        rows = self._rows("SELECT * FROM resume_offers ORDER BY asked_ts DESC LIMIT 1")
+        return rows[0] if rows and rows[0]["accepted_ts"] is None else None
+
+    def pending_resume(self, todo_key) -> datetime | None:
+        """수락 전인 제안의 휴식 시작 시각."""
+        rows = self._rows(
+            "SELECT break_start FROM resume_offers WHERE todo_key = ? AND accepted_ts IS NULL "
+            "ORDER BY asked_ts DESC LIMIT 1", (todo_key,))
+        return from_text(rows[0]["break_start"]) if rows else None
+
+    def accept_resume(self, todo_key, now):
+        with self._lock, self._db:
+            self._db.execute("UPDATE resume_offers SET accepted_ts = ? "
+                             "WHERE todo_key = ? AND accepted_ts IS NULL",
+                             (to_text(now), todo_key))
 
     def add_launch(self, now, source, todo_key, rows) -> int:
         """rows: (set, (종류, 값), 결과)."""

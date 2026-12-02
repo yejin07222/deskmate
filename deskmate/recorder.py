@@ -3,11 +3,12 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-from . import control, idle_review, session
+from . import control, idle_review, resume, session
 from .models import ACTIVE, AWAY, EXCLUDED, KST, READING, AudioSource, Record
 from .presence import decide_presence
 from .privacy import has_excluded_word, redact_title
 from .recent_files import Resolver
+from .todos import list_todos
 from .windows import visible_windows, window_file
 
 CRASH_EXIT_CODE = 1
@@ -19,7 +20,7 @@ class SystemClock:
 
 
 class Recorder:
-    def __init__(self, cfg, store, probe, clock, ask=None, recent=None):
+    def __init__(self, cfg, store, probe, clock, ask=None, recent=None, notify=None):
         self.cfg = cfg
         self.store = store
         self.probe = probe
@@ -29,6 +30,8 @@ class Recorder:
         self._asking = set()
         self._files = Resolver(cfg.search_folders, recent)
         self._logged = set()
+        self.notify = notify
+        self._resume = resume.Tracker(cfg.interval_sec)
 
     def tick(self) -> Record | None:
         if control.is_paused(self.store):
@@ -44,7 +47,8 @@ class Recorder:
             record = Record(sample.ts, "", None, EXCLUDED, EXCLUDED)
             self.store.insert_records([record])
             self._last_ts = sample.ts
-            self._interpret(filled + [record])
+            # 제외 틱에는 열린 창을 알 수 없으므로 묻지 않는다.
+            self._observe(filled + [record], self._interpret(filled + [record]))
             return record
 
         exclude = self.cfg.exclude_apps
@@ -61,8 +65,10 @@ class Recorder:
         self.store.insert_records([record])
         self._last_ts = sample.ts
         self._refresh_recent()
-        self._interpret(filled + [record])
+        activities = self._interpret(filled + [record])
         self._track(sample)
+        for found in self._observe(filled + [record], activities):
+            self._offer_resume(*found, sample)
 
         if self.ask is not None and presence == ACTIVE:
             self._review_idle(sample.ts)
@@ -97,6 +103,24 @@ class Recorder:
                 if path and not has_excluded_word(path, self.cfg.exclude_words):
                     self.store.save_file(name, path, sample.ts)
         return windows
+
+    def _observe(self, records, activities):
+        todos = list_todos(self.store, include_done=True)
+        found = [self._resume.observe(r, a, todos) for r, a in zip(records, activities)]
+        return [f for f in found if f]
+
+    def _offer_resume(self, key, break_start, sample):
+        todo = next((t for t in list_todos(self.store, include_done=True) if t.key == key), None)
+        if todo is None or todo.done or todo.submitted:
+            return
+        if not resume.targets(self.store, self.cfg, key, break_start, sample.windows):
+            return
+        self.store.add_resume_offer(break_start, key, sample.ts)
+        if self.notify is not None:
+            try:
+                self.notify(key, resume.message(todo.title))
+            except Exception as e:
+                self._log_once("notify_error", e)
 
     def _is_excluded(self, sample):
         texts = [sample.app, sample.title]

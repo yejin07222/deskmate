@@ -77,7 +77,14 @@ class App:
                 f"{self._offers()}<ul>{lines}</ul></html>")
 
     def _offers(self):
-        return ""
+        offer = self.store.latest_resume_offer()
+        if offer is None:
+            return ""
+        todo = next((t for t in self._todos() if t.key == offer["todo_key"]), None)
+        if todo is None or todo.submitted:
+            return ""
+        return (f"<p>{html.escape(resume.message(todo.title))}</p>"
+                f"{self._form('/resume', todo.key, '다시 열기')}")
 
 
 def make_server(app, port) -> HTTPServer:

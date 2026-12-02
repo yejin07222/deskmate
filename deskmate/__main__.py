@@ -4,7 +4,8 @@ import sys
 import threading
 from datetime import timedelta
 
-from . import autostart, control, launcher, lms_sync, recent_files, supervisor, todos, web
+from . import (autostart, control, launcher, lms_sync, notify, recent_files, supervisor,
+               todos, web)
 from .canvas import CanvasClient, CanvasError
 from .config import CONFIG_PATH, PROJECT_ROOT, ConfigError, load_config
 from .envfile import load_token
@@ -34,9 +35,9 @@ def _run(cfg) -> int:
         now = clock.now()
         if kind not in last_logged or now - last_logged[kind] >= timedelta(minutes=1):
             last_logged[kind] = now
-            detail = type(error).__name__
+            detail = error if isinstance(error, str) else type(error).__name__
             # 소리 조회 오류 문구에는 프로그램 이름이 섞일 수 있다 (요구사항 46).
-            if kind != "audio_error":
+            if kind != "audio_error" and not isinstance(error, str):
                 detail += f": {error}"
             store.add_event(now, kind, detail)
 
@@ -47,6 +48,9 @@ def _run(cfg) -> int:
         cfg, store, probe, clock, ask=ask_study,
         recent=lambda: recent_files.read_recent(recent_files.default_recent_folder()))
     server = _start_web(cfg, store, clock, log)
+    if server is not None:  # 페이지가 없으면 알림을 눌러도 갈 곳이 없다
+        recorder.notify = lambda key, message: notify.show_toast_async(
+            _page_url(cfg), message, lambda e: log("notify_error", type(e).__name__))
     hotkeys = None
     try:
         hotkeys = winapi.HotkeyListener({
@@ -106,6 +110,9 @@ def _status(cfg, store):
     print("상태:", "paused" if control.is_paused(store) else "running(일시정지 아님)")
     print("공부 모드:", "on" if control.is_hand_study(store) else "off")
     print("페이지:", _page_url(cfg))
+    if not notify.toasts_enabled():
+        print("경고: 윈도우 알림이 꺼져 있어 이어하기 알림이 보이지 않습니다. "
+              "설정 > 시스템 > 알림에서 켜 주세요.")
     records = store.records_between(midnight - timedelta(days=1), now)
     print("오늘 행 수:", sum(r.ts >= midnight for r in records))
     last = store.last_record()
