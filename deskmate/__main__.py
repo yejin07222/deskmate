@@ -31,7 +31,11 @@ def _run(cfg) -> int:
         now = clock.now()
         if kind not in last_logged or now - last_logged[kind] >= timedelta(minutes=1):
             last_logged[kind] = now
-            store.add_event(now, kind, f"{type(error).__name__}: {error}")
+            detail = type(error).__name__
+            # 소리 조회 오류 문구에는 프로그램 이름이 섞일 수 있다 (요구사항 46).
+            if kind != "audio_error":
+                detail += f": {error}"
+            store.add_event(now, kind, detail)
 
     audio = AudioProbe(cfg.audio_peak_threshold, winapi.window_titles,
                        on_error=lambda e: log("audio_error", e))
