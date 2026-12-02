@@ -4,7 +4,7 @@ import sys
 import threading
 from datetime import timedelta
 
-from . import (autostart, control, launcher, lms_sync, notify, recent_files, supervisor,
+from . import (autostart, control, launcher, lms_sync, media, notify, recent_files, supervisor,
                todos, web)
 from .canvas import CanvasClient, CanvasError
 from .config import CONFIG_PATH, PROJECT_ROOT, ConfigError, load_config
@@ -43,7 +43,8 @@ def _run(cfg) -> int:
 
     audio = AudioProbe(cfg.audio_peak_threshold, winapi.window_titles,
                        on_error=lambda e: log("audio_error", e))
-    probe = winapi.WindowsProbe(audio, clock, skip_title=web.PAGE_TITLE)
+    reader = media.MediaReader()  # 오류는 Sample.media_error 로 기록기가 남긴다
+    probe = winapi.WindowsProbe(audio, clock, skip_title=web.PAGE_TITLE, media_reader=reader)
     recorder = Recorder(
         cfg, store, probe, clock, ask=ask_study,
         recent=lambda: recent_files.read_recent(recent_files.default_recent_folder()))
@@ -110,6 +111,10 @@ def _status(cfg, store):
     print("상태:", "paused" if control.is_paused(store) else "running(일시정지 아님)")
     print("공부 모드:", "on" if control.is_hand_study(store) else "off")
     print("페이지:", _page_url(cfg))
+    error, missing = store.get_state("media_error"), store.get_state("media_missing")
+    if error or missing:
+        names = "" if error else f": {missing}"
+        print(f"미디어 정보 사용 불가 (창 제목 사용){names}")
     if not notify.toasts_enabled():
         print("경고: 윈도우 알림이 꺼져 있어 이어하기 알림이 보이지 않습니다. "
               "설정 > 시스템 > 알림에서 켜 주세요.")

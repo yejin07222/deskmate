@@ -34,6 +34,8 @@ class Recorder:
         self._resume = resume.Tracker(cfg.interval_sec)
         self._resolved_at = None
         self._resolver = None
+        self._silent = {}  # 미디어 세션 없이 소리 낸 브라우저의 연속 틱 수
+        self._media_missing = set()
 
     def tick(self) -> Record | None:
         if control.is_paused(self.store):
@@ -70,6 +72,7 @@ class Recorder:
         activities = self._interpret(filled + [record])
         self._track(sample)
         self._watch_tabs(record, activities[-1], sample)
+        self._media_status(sample)
         for found in self._observe(filled + [record], activities):
             self._offer_resume(*found, sample)
 
@@ -89,7 +92,7 @@ class Recorder:
     def _log_once(self, kind, error):
         if kind not in self._logged:
             self._logged.add(kind)
-            self._log(kind, type(error).__name__)
+            self._log(kind, error if isinstance(error, str) else type(error).__name__)
 
     def _interpret(self, records):
         def name_of(app, title):
@@ -128,6 +131,24 @@ class Recorder:
             if title:
                 self.store.see_web_tab(key, app, title, kind, record.ts,
                                        2 * self.cfg.interval_sec)
+
+    def _media_status(self, sample):
+        """status 에 보일 미디어 정보 상태. 브라우저 이름과 예외 종류만 남긴다."""
+        if sample.media_error:
+            self._log_once("media_error", sample.media_error)
+        self._set_state("media_error", sample.media_error)
+
+        playing = {m.app for m in sample.media}
+        sounding = {a.app.lower() for a in sample.audio} & set(WEB_BROWSERS)
+        self._silent = {app: self._silent.get(app, 0) + 1 for app in sounding - playing}
+        self._media_missing -= playing
+        self._media_missing |= {app for app, ticks in self._silent.items()
+                                if ticks * self.cfg.interval_sec >= 60}
+        self._set_state("media_missing", ", ".join(sorted(self._media_missing)))
+
+    def _set_state(self, key, value):
+        if self.store.get_state(key) != value:
+            self.store.set_state(key, value)
 
     def _observe(self, records, activities):
         todos = list_todos(self.store, include_done=True)

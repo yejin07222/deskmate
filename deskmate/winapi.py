@@ -209,7 +209,8 @@ def is_locked() -> bool:
 
 
 class WindowsProbe:
-    def __init__(self, audio_probe, clock, skip_title=""):
+    def __init__(self, audio_probe, clock, skip_title="", media_reader=None):
+        self.media_reader = media_reader
         self.skip_title = skip_title
         self.audio_probe = audio_probe
         self.clock = clock
@@ -217,9 +218,12 @@ class WindowsProbe:
     def sample(self) -> Sample:
         ts = self.clock.now()
         app, title = foreground_window()
+        reader = self.media_reader
+        media = reader.sessions() if reader else ()
         return Sample(ts=ts, app=app, title=title, idle_seconds=idle_seconds(),
                       locked=is_locked(), audio=self.audio_probe.sources(),
-                      windows=list_windows(self.skip_title))
+                      windows=list_windows(self.skip_title),
+                      media=media, media_error=reader.error if reader else "")
 
 
 class HotkeyListener:
