@@ -231,3 +231,55 @@ deskmate/
 - `scripts/py.sh -m pytest` 전부 통과 (윈도우 스모크 포함).
 - §1 표의 수동 항목(1, 2, 5, 8a, 9)을 윈도우에서 직접 확인.
 - `git status`에 `data/`, `config.toml`, `.venv/`가 없음.
+
+---
+
+## 요구사항 46 계획 — 기록 제외 단어
+
+### Context
+config.toml에 적은 단어가 걸리는 순간은 내용을 아예 저장하지 않아야 한다. 지금은 `exclude_apps`(요구사항 7, 창 제목만 지움)뿐이다.
+이 절은 계획만이며 구현은 별도 지시 후 시작한다. `config.toml`은 읽지 않는다.
+
+### 일치 규칙
+- 대소문자는 무시한다.
+- 한글이 없는 단어(영어): 단어 단위. 앞뒤에 영문자·숫자가 붙어 있지 않아야 한다. 공백, `-`, `.`, `_`, 한글은 경계로 본다.
+- 한글이 한 글자라도 든 단어: 포함만 되면 일치.
+- 빈 문자열이나 공백뿐인 단어는 무시한다 (모든 기록이 제외되는 것을 막음).
+
+REQUIREMENTS.md 46번 문장은 한글 포함 일치로 이미 고쳤다(커밋 8f2dbfa). 한글 포함 일치는 띄어쓰기 없이 붙여 쓰는 경우를 놓치지 않으려는 사용자 결정(2026-12-02)이다.
+
+### 합격 기준 (테스트는 가짜 단어 `SecretApp`, `비밀일기`만 사용)
+
+| # | 기준 | 테스트 |
+|---|---|---|
+| A | `SecretApp - Chrome`, `secretapp - chrome`은 제외, `MySecretApplication`은 제외 안 함 | `test_privacy.py` |
+| B | `비밀일기를 쓰자`, `내비밀일기장` 둘 다 제외 | `test_privacy.py` |
+| C | 프로그램 이름도 같은 규칙: `secretapp.exe` 제외, `mysecretapplication.exe` 제외 안 함 | `test_privacy.py` |
+| D | 걸린 틱은 시각만 있는 "기록 제외" 1행: `app=""`, `title=NULL`, `presence=excluded`, `reason=excluded`, 오디오 0행 | `test_recorder.py` |
+| E | 앞 창은 깨끗해도 소리 내는 프로그램의 이름·제목이 걸리면 D와 같다 | `test_recorder.py` |
+| F | DB를 닫은 뒤 `.db`/`-wal` 바이트에 걸린 틱의 앱 이름, 창 제목, 곡 제목이 없다. 어느 단어가 걸렸는지도 저장하지 않는다 | `test_store.py` (`db_bytes` 사용) |
+| G | 입력 없음·잠금·공부 모드 상태에서도 걸리면 D. 이후의 "공부했나요?" 답이 이 행을 바꾸지 않는다 | `test_recorder.py`, `test_idle_review.py` |
+| H | `exclude_words`가 없거나 빈 목록이면 기존 동작 그대로. 목록이 아니면 `ConfigError` | `test_config.py`, 기존 테스트 전부 |
+| I | `config.example.toml`에는 `exclude_words = ["SecretApp", "비밀일기"]`만 있다 | `test_config.py` |
+
+### 구현
+- `deskmate/config.py`: `Config.exclude_words: tuple[str, ...] = ()`. 기존 `_convert`의 tuple 처리를 그대로 쓴다.
+- `deskmate/privacy.py`: 순수 함수 `has_excluded_word(text, words) -> bool` 추가. 영어는 `re.escape(word)` 앞뒤에 `(?<![a-z0-9])`, `(?![a-z0-9])`를 붙이고 양쪽을 `casefold`한다.
+- `deskmate/models.py`: 상수 `EXCLUDED = "excluded"`.
+- `deskmate/recorder.py` `tick()`: `_fill_gap` 다음, `decide_presence` 전에 앞 창 `app`·`title`과 모든 `sample.audio`의 `app`·`title`을 검사한다. 걸리면 `Record(ts, "", None, EXCLUDED, EXCLUDED)`를 저장하고 `_last_ts`를 갱신한 뒤 반환한다. `exclude_apps`보다 우선한다.
+- `config.example.toml`: 위 I의 줄과 일치 규칙을 설명하는 주석.
+- 스키마 변경은 없다. `idle_review.IDLE_REASONS`에 `excluded`가 없으므로 덮어쓰이지 않는다.
+- `status` 출력은 그대로 `excluded/excluded`로 보인다.
+
+순서: 테스트 작성 → 실패 확인 → 구현 → 통과.
+
+### 가정과 한계
+- 소리 항목만 걸려도 틱 전체를 제외한다(E). 뒤에서 계속 재생 중이면 그동안의 작업 기록도 남지 않는다.
+- 제외 행은 입력 없음 구간을 끊으므로, 그 전후의 "공부했나요?" 질문이 안 뜨거나 구간이 짧아질 수 있다.
+- 이미 저장된 과거 기록은 지우지 않는다 (필요하면 `wipe`).
+- `events`의 오류 메시지는 이 검사를 거치지 않는다. 구현할 때 창 제목·프로그램 이름이 섞일 수 있는지 확인하고, 있으면 알린다.
+- 설정 변경은 기록기를 다시 시작해야 적용된다.
+
+### 확인
+- `scripts/py.sh -m pytest` 전부 통과.
+- 실제 `config.toml`이나 `data/`를 읽는 `run`·`status`는 실행하지 않는다. 실기 확인은 사용자가 가짜 단어를 직접 넣고 한다.
