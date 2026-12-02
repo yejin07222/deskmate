@@ -1,11 +1,18 @@
 """과제별 작업 환경 (요구사항 20)과 "지난번에 열려 있던 것"."""
 from collections import Counter
 from dataclasses import dataclass
+from datetime import datetime
+from urllib.parse import parse_qs, urlsplit
 
+from .history import canonical, clean_url
+from .models import KST
 from .store import from_text
 
 SOUND_SHARE = 0.2  # 그 과제 시간의 이만큼 이상 소리를 낸 프로그램이 작업 동반
 SESSION_GAP_SEC = 1800
+TAB_MIN_SEC = 60
+MAX_FRONT_TABS = 5
+_NO_LIMIT = datetime(9999, 1, 1, tzinfo=KST)
 
 
 @dataclass(frozen=True)
@@ -13,34 +20,85 @@ class Environment:
     files: tuple  # (이름, 경로 | None)
     programs: tuple  # (exe 이름, 실행 파일 경로 | None)
     url: str | None
+    web: tuple = ()  # (지운 주소, 브라우저 exe 이름)
+    sound_url: str | None = None  # web 중 소리 낸 탭
 
     @property
     def items(self):
         items = [("file", name) for name, _ in self.files]
         items += [("program", app) for app, _ in self.programs]
+        items += [("web", url) for url, _ in self.web]
         return items + ([("url", self.url)] if self.url else [])
 
 
-def build(store, key) -> Environment:
+def build(store, key, until=None, interval_sec=5) -> Environment:
+    """web 은 until 까지의 마지막 작업 구간에서, 나머지는 그 과제의 전체 기록에서 정한다."""
     paths = store.file_paths()
     files = tuple((name, paths.get(name)) for name in store.task_file_names(key))
     total, sounding = store.task_sound_ticks(key)
     programs = tuple((app, store.exe_path(app)) for app, count in sorted(sounding.items())
                      if total and count >= SOUND_SHARE * total)
-    return Environment(files, programs, store.assignment_url(key))
+    lms = store.assignment_url(key)
+    web, sound = _web_tabs(store, key, until or _NO_LIMIT, interval_sec, lms)
+    return Environment(files, programs, lms, web, sound)
 
 
-def last_session(store, key, now) -> list[tuple[str, str]]:
-    """그 과제의 마지막 작업 구간(30분 넘게 끊기면 다른 구간)에 열려 있던 항목 전부."""
-    ticks = store.task_ticks(key, now)
+def _session_bounds(store, key, until):
+    """마지막 작업 구간의 (시작, 끝). 30분 넘게 끊기면 다른 구간. 없으면 None."""
+    ticks = store.task_ticks(key, until)
     if not ticks:
-        return []
+        return None
     start = end = from_text(ticks[-1])
     for text in reversed(ticks[:-1]):
         ts = from_text(text)
         if (start - ts).total_seconds() > SESSION_GAP_SEC:
             break
         start = ts
+    return start, end
+
+
+def _session_tabs(store, key, bounds) -> list[dict]:
+    """구간에 걸친, 주소를 찾은 탭."""
+    start, end = bounds
+    return [row for row in store.web_tabs(key) if row["url"]
+            and from_text(row["first_ts"]) <= end and from_text(row["last_ts"]) >= start]
+
+
+def _web_tabs(store, key, until, interval_sec, lms_url):
+    """1분 이상 앞에 둔 주소를 오래 본 순으로 5개, 1분 이상 소리 낸 주소 1개."""
+    bounds = _session_bounds(store, key, until)
+    if bounds is None:
+        return (), None
+    lms_item = canonical(clean_url(lms_url)) if lms_url else None
+    front, sound, apps, same_list = Counter(), Counter(), {}, {}
+    for row in sorted(_session_tabs(store, key, bounds), key=lambda r: r["last_ts"]):
+        url = canonical(row["url"])
+        parts = urlsplit(url)
+        playlist = (parse_qs(parts.query).get("list")
+                    if (parts.hostname or "").endswith("youtube.com") else None)
+        group = ("list", playlist[0]) if playlist else ("url", url)
+        same_list[group] = url  # 같은 플레이리스트는 최근 것 하나만
+        apps[group] = row["app"]
+        (front if row["kind"] == "front" else sound)[group] += row["ticks"]
+
+    def enough(counter):
+        return [g for g, ticks in counter.most_common()
+                if ticks * interval_sec >= TAB_MIN_SEC and same_list[g] != lms_item]
+
+    chosen = enough(front)[:MAX_FRONT_TABS]
+    loudest = enough(sound)[:1]
+    chosen += [g for g in loudest if g not in chosen]
+    return (tuple((same_list[g], apps[g]) for g in chosen),
+            same_list[loudest[0]] if loudest else None)
+
+
+def last_session(store, key, now) -> list[tuple[str, str]]:
+    """그 과제의 마지막 작업 구간에 열려 있던 항목 전부."""
+    bounds = _session_bounds(store, key, now)
+    if bounds is None:
+        return []
+    start, end = bounds
     items = Counter(("file", s["file_name"]) if s["file_name"] else ("program", s["app"])
                     for s in store.spans_between(start, end))
+    items.update(("web", canonical(r["url"])) for r in _session_tabs(store, key, bounds))
     return sorted(items)

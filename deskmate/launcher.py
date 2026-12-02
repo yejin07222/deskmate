@@ -1,16 +1,19 @@
 """작업 환경 열기와 열기 기록 (요구사항 21). "시작"과 이어하기가 함께 쓴다."""
 import os
-from urllib.parse import urlsplit
+from urllib.parse import unquote, unquote_plus, urlsplit
 
-from . import environment, session
-from .privacy import has_excluded_word
+from . import environment, history, session
+from .privacy import WEB_BROWSERS, has_excluded_word
 from .windows import DOCUMENT_EXTENSIONS, item_of, segments, visible_windows
 
 _OPENABLE = {"." + e for e in DOCUMENT_EXTENSIONS}
 
 
-def os_open(target: str):
-    """윈도우의 연결 프로그램으로 연다. 실패하면 OSError."""
+def os_open(target: str, program: str | None = None):
+    """윈도우의 연결 프로그램으로 연다. program 이 있으면 그 브라우저로. 실패하면 OSError."""
+    if program and os.path.isfile(program):
+        os.startfile(program, arguments=target)
+        return
     folder = os.path.dirname(target)
     if os.path.isfile(target):
         os.startfile(target, cwd=folder)
@@ -28,6 +31,20 @@ def _safe_url(url, lms_url) -> bool:
             and target.netloc.lower() == base.netloc.lower())
 
 
+def _safe_web_url(url, words) -> bool:
+    """호스트가 있는 http/https 이고 공백·따옴표·제어 문자·제외 단어가 없는 것만."""
+    if any(c.isspace() or c in "\"'" or not c.isprintable() for c in url):
+        return False
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname
+    except ValueError:
+        return False
+    return (parts.scheme in ("http", "https") and bool(host)
+            and not any(has_excluded_word(text, words)
+                        for text in (url, unquote(url), unquote_plus(url))))
+
+
 def targets(store, cfg, env) -> list[tuple]:
     """열 수 있는 (항목, 여는 대상). 경로를 모르거나 열면 안 되는 것은 빠진다."""
     def clean(path):
@@ -39,7 +56,23 @@ def targets(store, cfg, env) -> list[tuple]:
                if clean(path) and path.lower().endswith(".exe")]
     if env.url and _safe_url(env.url, cfg.lms_url):
         result.append((("url", env.url), env.url))
+    for url, app in env.web:
+        if _safe_web_url(url, cfg.exclude_words):
+            exe = store.exe_path(app)
+            if not (clean(exe) and exe.lower().endswith(".exe")):
+                exe = None  # 경로를 모르면 기본 브라우저
+            result.append((("web", url), (url, exe)))
     return result
+
+
+def open_web_items(store, cfg, key, windows, playing=()) -> set:
+    """브라우저 창 제목이나 재생 제목이 저장한 탭 제목과 같은 주소."""
+    shown = [(w.app.lower(), w.title) for w, _ in visible_windows(windows, cfg)
+             if w.title and w.app.lower() in WEB_BROWSERS]
+    shown += [(m.app, m.title) for m in playing]
+    return {("web", history.canonical(row["url"])) for row in store.web_tabs(key)
+            if row["url"] and any(app == row["app"] and history.same_title(title, row["title"])
+                                  for app, title in shown)}
 
 
 def open_items(cfg, windows) -> tuple[set, set, set]:
@@ -60,12 +93,19 @@ def is_open(item, opened) -> bool:
     return item in items or (kind == "file" and os.path.splitext(value)[0] in heads)
 
 
-def launch(store, cfg, key, now, open_windows, opener, source="start", only=None) -> int:
-    """key 의 작업 환경을 열고 기록한다. only 가 있으면 그 항목들만 연다."""
+def launch(store, cfg, key, now, open_windows, opener, source="start", only=None,
+           until=None, playing=()) -> int:
+    """key 의 작업 환경을 열고 기록한다. only 가 있으면 그 항목들만 연다.
+
+    until: 주소를 고를 작업 구간의 끝. playing: 재생 중인 MediaSession (이미 열린 것으로 본다).
+    """
     previous = environment.last_session(store, key, now)
-    env = environment.build(store, key)
+    env = environment.build(store, key, until or now, cfg.interval_sec)
     opened = open_items(cfg, open_windows)
+    opened[0].update(open_web_items(store, cfg, key, open_windows, playing))
     companions = {("program", app) for app, _ in env.programs}
+    if env.sound_url:
+        companions.add(("web", env.sound_url))
     session.start(store, key, now)  # 이어하기 수락도 "시작"과 같다
 
     rows = [("already_open", item, "companion" if item in companions else "")
@@ -81,7 +121,7 @@ def launch(store, cfg, key, now, open_windows, opener, source="start", only=None
                 rows.append(("already_open", item, ""))
             continue
         try:
-            opener(target)
+            opener(*target) if item[0] == "web" else opener(target)
             result = "ok"
         except Exception:  # 하나가 실패해도 나머지는 연다
             result = "failed"

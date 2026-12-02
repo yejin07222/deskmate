@@ -259,3 +259,41 @@ def test_web_page_resolves_before_opening(web, clock):
     app.handle("POST", "/start", {"Host": f"127.0.0.1:{web.cfg.web_port}"},
                urlencode({"token": app.token, "key": web.key}).encode())
     assert web_opened(opener) == [url("page")]
+
+
+def test_web_skips_tab_that_is_playing(web):
+    """22-G: 뒤 탭이라도 그 제목이 재생 중이면 다시 열지 않는다."""
+    from deskmate import launcher
+    from deskmate.models import MediaSession
+    from stage4 import url, web_opened
+
+    web.start()
+    web.see("playing", 2)
+    web.see("closed", 2)
+    web.resolve()
+    web.close()
+    opener = Opener()
+    number = launcher.launch(web.store, web.cfg, web.key, web.clock.now(), (), opener,
+                             playing=(MediaSession("whale.exe", "playing"),))
+
+    assert web_opened(opener) == [url("closed")]
+    sets = {(r["set"], r["item"]) for r in web.store.launch_items(number) if r["kind"] == "web"}
+    assert ("already_open", url("playing")) in sets and ("ours", url("playing")) not in sets
+
+
+def test_web_page_passes_playing_titles(web, clock):
+    from urllib.parse import urlencode
+
+    from deskmate import web as page
+    from deskmate.models import MediaSession
+    from stage4 import web_opened
+
+    web.start()
+    web.see("playing", 2)
+    web.close()
+    opener = Opener()
+    app = page.App(web.store, web.cfg, clock, opener, lambda: (), resolve=web.resolve,
+                   playing=lambda: (MediaSession("whale.exe", "playing"),))
+    app.handle("POST", "/start", {"Host": f"127.0.0.1:{web.cfg.web_port}"},
+               urlencode({"token": app.token, "key": web.key}).encode())
+    assert web_opened(opener) == []

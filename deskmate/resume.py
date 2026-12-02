@@ -75,9 +75,13 @@ def targets(store, cfg, key, until, open_windows) -> set:
     """until 이전 마지막 작업 때 열려 있었고 지금 닫힌 파일·작업 동반 프로그램 중 열 수 있는 것."""
     previous = set(environment.last_session(store, key, until))
     opened = launcher.open_items(cfg, open_windows)
-    env = environment.build(store, key)
+    env = environment.build(store, key, until, cfg.interval_sec)
+    # 뒤 탭은 볼 수 없으므로, 주소는 그 브라우저의 창이 하나도 없을 때만 닫힘으로 본다.
+    running = {w.app.lower() for w in open_windows}
+    browser_open = {("web", url) for url, app in env.web if app in running}
     return {item for item, _ in launcher.targets(store, cfg, env)
-            if item[0] != "url" and item in previous and not launcher.is_open(item, opened)}
+            if item[0] != "url" and item in previous and item not in browser_open
+            and not launcher.is_open(item, opened)}
 
 
 def message(title: str) -> str:
@@ -90,6 +94,6 @@ def accept(store, cfg, key, now, open_windows, opener) -> int:
     until = store.pending_resume(key) or now
     only = targets(store, cfg, key, until, open_windows)
     number = launcher.launch(store, cfg, key, now, open_windows, opener,
-                             source="resume", only=only)
+                             source="resume", only=only, until=until)
     store.accept_resume(key, now)
     return number

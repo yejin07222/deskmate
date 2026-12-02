@@ -629,7 +629,7 @@ REQUIREMENTS.md 22번은 [필수]로 바꾸고 웨일 방문 기록을 넣어 �
 #### 작업 환경과 열기
 - `environment.py`: `Environment.web`에 결정 2의 주소. 항목은 `("web", 주소)`로 LMS의 `("url", …)`와 구분. LMS 주소와 같으면 뺀다. 주소는 이미 `clean_url`을 거친 값이다. YouTube는 `v`, `list`만 남기고, 같은 `list`는 최근 것 하나만. `last_session`에 그 구간의 주소 전부를 넣는다.
 - `launcher.py`: 열 때 다시 검사한다. `http`/`https`, 호스트 있음, 공백·따옴표·제어 문자 없음, 제외 단어 없음. `os.startfile(브라우저 exe, arguments=주소)`. `_safe_url`(LMS)은 그대로.
-- 이미 열림: 브라우저 창 제목이 저장한 탭 제목과 같거나 그 제목이 재생 중이면 건너뛴다.
+- 이미 열림: 브라우저 창 제목이 저장한 탭 제목과 같거나 그 제목이 재생 중이면 건너뛴다. 재생 제목은 `launcher.launch(..., playing=MediaSession 목록)`으로 받고, `web.App(..., playing=)`이 "시작" 때 읽어 넘긴다. 이어하기는 브라우저가 닫힌 경우만 주소를 열므로 받지 않는다.
 - `resume.py`(51): 그 브라우저의 창이 **하나도 없을 때만** 주소를 "닫힘"으로 본다. 뒤 탭은 볼 수 없어 열린 탭이 중복으로 열리는 것을 막는다.
 - `web.py`: `App`에 주소 찾기 함수를 주입받아 `/start`, `/resume` 전에 부른다. 요청으로는 지금처럼 할 일 key만 받는다.
 

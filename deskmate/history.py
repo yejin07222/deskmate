@@ -22,6 +22,7 @@ MAX_AGE = timedelta(hours=24)
 
 _SECRET_NAMES = ("token", "access_token", "code", "key", "sig", "signature", "auth",
                  "session", "sid", "password", "state", "ticket")
+_YOUTUBE = ("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com")
 _SUFFIX = re.compile(r" - (?:Whale|Google Chrome)$")
 _COUNT = re.compile(r"^\(\d+\+?\)\s*")
 _EPOCH = datetime(1601, 1, 1, tzinfo=timezone.utc)
@@ -46,6 +47,24 @@ def clean_url(url: str) -> str:
 def page_title(title: str) -> str:
     """창 제목에서 브라우저 이름과 알림 수를 뗀다."""
     return _COUNT.sub("", _SUFFIX.sub("", title))
+
+
+def canonical(url: str) -> str:
+    """항목으로 비교할 주소. YouTube 는 v, list 만 남긴다."""
+    try:
+        parts = urlsplit(url)
+        if parts.hostname not in _YOUTUBE:
+            return url
+    except ValueError:
+        return url
+    query = "&".join(i for i in parts.query.split("&") if i.partition("=")[0] in ("v", "list"))
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, query, parts.fragment))
+
+
+def same_title(shown: str, saved: str) -> bool:
+    """창 제목이나 재생 제목이 저장한 탭 제목과 같은지."""
+    a, b = page_title(shown), page_title(saved)
+    return a == b or b == f"{a} - YouTube" or a == f"{b} - YouTube"
 
 
 def title_candidates(title: str, kind: str) -> tuple[str, ...]:

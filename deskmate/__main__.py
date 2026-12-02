@@ -4,7 +4,7 @@ import sys
 import threading
 from datetime import timedelta
 
-from . import (autostart, control, launcher, lms_sync, media, notify, recent_files, supervisor,
+from . import (autostart, control, history, launcher, lms_sync, media, notify, recent_files, supervisor,
                todos, web)
 from .canvas import CanvasClient, CanvasError
 from .config import CONFIG_PATH, PROJECT_ROOT, ConfigError, load_config
@@ -48,7 +48,7 @@ def _run(cfg) -> int:
     recorder = Recorder(
         cfg, store, probe, clock, ask=ask_study,
         recent=lambda: recent_files.read_recent(recent_files.default_recent_folder()))
-    server = _start_web(cfg, store, clock, log)
+    server = _start_web(cfg, store, clock, log, reader)
     if server is not None:  # 페이지가 없으면 알림을 눌러도 갈 곳이 없다
         recorder.notify = lambda key, message: notify.show_toast_async(
             _page_url(cfg), message, lambda e: log("notify_error", type(e).__name__))
@@ -81,7 +81,7 @@ def _page_url(cfg) -> str:
     return f"http://127.0.0.1:{cfg.web_port}/"
 
 
-def _start_web(cfg, store, clock, log):
+def _start_web(cfg, store, clock, log, reader):
     """페이지 서버를 스레드로 띄운다. 실패해도(포트 사용 중 등) 기록은 계속한다."""
     # comtypes 는 처음 import 한 스레드에서 COM 을 초기화한다. 그 스레드는 메인이어야
     # 최근 파일 읽기가 동작하므로, 서버 스레드를 띄우기 전에 여기서 불러온다.
@@ -90,7 +90,9 @@ def _start_web(cfg, store, clock, log):
     from . import winapi
 
     app = web.App(store, cfg, clock, launcher.os_open,
-                  lambda: winapi.list_windows(web.PAGE_TITLE))
+                  lambda: winapi.list_windows(web.PAGE_TITLE),
+                  resolve=lambda: history.resolve(store, cfg, clock.now()),
+                  playing=reader.sessions)
     try:
         server = web.make_server(app, cfg.web_port)
     except (OSError, OverflowError) as e:

@@ -18,7 +18,9 @@ _HEADERS = {
 
 
 class App:
-    def __init__(self, store, cfg, clock, opener, list_windows):
+    def __init__(self, store, cfg, clock, opener, list_windows, resolve=None, playing=None):
+        self.resolve = resolve  # 열기 전에 주소를 찾는다
+        self.playing = playing  # () -> 재생 중인 MediaSession
         self.store = store
         self.cfg = cfg
         self.clock = clock
@@ -45,9 +47,22 @@ class App:
         now = self.clock.now()
         if key not in {t.key for t in self._todos()}:
             return self._reply(404, "없는 할 일")
-        action = launcher.launch if path == "/start" else resume.accept
-        action(self.store, self.cfg, key, now, self.list_windows(), self.opener)
+        self._resolve_urls()
+        windows = self.list_windows()
+        if path == "/start":
+            launcher.launch(self.store, self.cfg, key, now, windows, self.opener,
+                            playing=self.playing() if self.playing else ())
+        else:  # 이어하기는 브라우저가 닫힌 경우에만 주소를 연다
+            resume.accept(self.store, self.cfg, key, now, windows, self.opener)
         return 303, {**_HEADERS, "Location": "/"}, b""
+
+    def _resolve_urls(self):
+        if self.resolve is None:
+            return
+        try:
+            self.resolve()
+        except Exception as e:  # 주소를 못 찾아도 나머지는 연다. 문구에는 경로가 섞일 수 있다.
+            self.store.add_event(self.clock.now(), "history_error", type(e).__name__)
 
     def _todos(self):
         items = todos.list_todos(self.store, now=self.clock.now())
