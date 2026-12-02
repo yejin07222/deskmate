@@ -33,6 +33,13 @@ class Activity:
 
 
 @dataclass(frozen=True)
+class MediaSession:
+    """재생 중인 브라우저. app 은 "chrome.exe" | "whale.exe"."""
+    app: str
+    title: str
+
+
+@dataclass(frozen=True)
 class Sample:
     """프로브가 한 순간에 읽은 원본. 그대로 저장하지 않는다."""
     ts: datetime
@@ -42,6 +49,8 @@ class Sample:
     locked: bool
     audio: tuple[AudioSource, ...] = ()
     windows: tuple["Window", ...] = ()
+    media: tuple[MediaSession, ...] = ()
+    media_error: str = ""  # 미디어 정보를 못 읽었을 때의 예외 종류
 
 
 @dataclass(frozen=True)

@@ -12,6 +12,10 @@ def redact_title(app: str, title: str | None, exclude_apps) -> str | None:
     return title
 
 
+# 방문 기록에서 주소를 찾는 브라우저
+WEB_BROWSERS = ("chrome.exe", "whale.exe")
+
+
 def has_excluded_word(text: str | None, words) -> bool:
     """한글이 든 단어는 포함만 되면, 나머지는 단어 단위로 일치. 대소문자 무시."""
     folded = (text or "").casefold()

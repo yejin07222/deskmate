@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from . import control, history, idle_review, resume, session
 from .models import ACTIVE, AWAY, EXCLUDED, KST, READING, AudioSource, Record
 from .presence import decide_presence
-from .privacy import has_excluded_word, redact_title
+from .privacy import WEB_BROWSERS, has_excluded_word, redact_title
 from .recent_files import Resolver
 from .todos import list_todos
 from .windows import visible_windows, window_file
@@ -69,6 +69,7 @@ class Recorder:
         self._refresh_recent()
         activities = self._interpret(filled + [record])
         self._track(sample)
+        self._watch_tabs(record, activities[-1], sample)
         for found in self._observe(filled + [record], activities):
             self._offer_resume(*found, sample)
 
@@ -107,6 +108,26 @@ class Recorder:
                 if path and not has_excluded_word(path, self.cfg.exclude_words):
                     self.store.save_file(name, path, sample.ts)
         return windows
+
+    def _watch_tabs(self, record, activity, sample):
+        """"시작"한 일로 분류된 틱의 앞 탭과 소리 내는 탭을 남긴다. 본 시각 기준."""
+        key = session.current(self.store)
+        if key is None or activity.todo_key != key:
+            return
+        tabs = []
+        if record.app.lower() in WEB_BROWSERS and record.title:
+            tabs.append((record.app.lower(), record.title, "front"))
+        for source in record.audio:
+            app = source.app.lower()
+            if app not in WEB_BROWSERS:
+                continue
+            playing = [m.title for m in sample.media if m.app == app] or [source.title]
+            tabs += [(app, redact_title(app, title, self.cfg.exclude_apps), "sound")
+                     for title in playing]
+        for app, title, kind in tabs:
+            if title:
+                self.store.see_web_tab(key, app, title, kind, record.ts,
+                                       2 * self.cfg.interval_sec)
 
     def _observe(self, records, activities):
         todos = list_todos(self.store, include_done=True)
@@ -149,6 +170,7 @@ class Recorder:
         texts = [sample.app, sample.title]
         for a in sample.audio:
             texts += (a.app, a.title)
+        texts += [m.title for m in sample.media]
         return any(has_excluded_word(t, self.cfg.exclude_words) for t in texts)
 
     def _fill_gap(self, now, hand_study):
