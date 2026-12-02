@@ -44,7 +44,8 @@ class FakeProbe:
         from deskmate.models import Sample
 
         return Sample(ts=self.clock.now(), app=self.app, title=self.title,
-                      idle_seconds=self.idle, locked=self.locked, audio=self.audio)
+                      idle_seconds=self.idle, locked=self.locked, audio=self.audio,
+                      windows=getattr(self, "windows", ()))
 
 
 def make_config(data_dir, **overrides):
