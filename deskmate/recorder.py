@@ -3,7 +3,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-from . import control, idle_review, resume, session
+from . import control, history, idle_review, resume, session
 from .models import ACTIVE, AWAY, EXCLUDED, KST, READING, AudioSource, Record
 from .presence import decide_presence
 from .privacy import has_excluded_word, redact_title
@@ -32,6 +32,8 @@ class Recorder:
         self._logged = set()
         self.notify = notify
         self._resume = resume.Tracker(cfg.interval_sec)
+        self._resolved_at = None
+        self._resolver = None
 
     def tick(self) -> Record | None:
         if control.is_paused(self.store):
@@ -69,6 +71,8 @@ class Recorder:
         self._track(sample)
         for found in self._observe(filled + [record], activities):
             self._offer_resume(*found, sample)
+
+        self._resolve_urls(sample.ts)
 
         if self.ask is not None and presence == ACTIVE:
             self._review_idle(sample.ts)
@@ -121,6 +125,25 @@ class Recorder:
                 self.notify(key, resume.message(todo.title))
             except Exception as e:
                 self._log_once("notify_error", e)
+
+    def _resolve_urls(self, now):
+        """주소 찾기는 60초에 한 번, 틱을 막지 않게 워커 스레드에서."""
+        if not self.cfg.browser_history_dirs:
+            return
+        if self._resolved_at is not None and time.monotonic() - self._resolved_at < 60:
+            return
+        if self._resolver is not None and self._resolver.is_alive():
+            return
+        self._resolved_at = time.monotonic()
+
+        def work():
+            try:
+                history.resolve(self.store, self.cfg, now)
+            except Exception as e:  # 오류 문구에는 경로가 섞일 수 있다
+                self._log("history_error", type(e).__name__)
+
+        self._resolver = threading.Thread(target=work, daemon=True)
+        self._resolver.start()
 
     def _is_excluded(self, sample):
         texts = [sample.app, sample.title]
@@ -179,6 +202,7 @@ class Recorder:
         try:
             control.clear_stop_request(self.store)
             self.store.add_event(self.clock.now(), "start")
+            history.remove_leftovers()
             deadline = time.monotonic()
             while not stop.is_set() and not control.stop_requested(self.store):
                 began = time.monotonic()

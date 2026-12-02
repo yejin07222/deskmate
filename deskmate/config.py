@@ -1,5 +1,6 @@
 """설정 파일(config.toml) 읽기."""
 import dataclasses
+import os
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -10,6 +11,14 @@ CONFIG_PATH = PROJECT_ROOT / "config.toml"
 
 class ConfigError(Exception):
     pass
+
+
+def _browser_dirs() -> tuple[str, ...]:
+    base = os.environ.get("LOCALAPPDATA")
+    if not base:
+        return ()
+    return tuple(str(Path(base) / name / "User Data")
+                 for name in ("Google/Chrome", "Naver/Naver Whale"))
 
 
 @dataclass(frozen=True)
@@ -33,6 +42,8 @@ class Config:
         "넷플릭스", "netflix", "LeagueClient.exe", "League of Legends.exe")
     search_folders: tuple[str, ...] = field(default_factory=lambda: tuple(
         str(Path.home() / name) for name in ("Documents", "Downloads", "Desktop")))
+    # 크롬·웨일의 "User Data" 폴더. [] 이면 방문 기록을 읽지 않는다.
+    browser_history_dirs: tuple[str, ...] = field(default_factory=_browser_dirs)
 
 
 def _convert(key, value, default):

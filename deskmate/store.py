@@ -36,6 +36,10 @@ CREATE TABLE IF NOT EXISTS launch_items(
     result TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS resume_offers(
     break_start TEXT NOT NULL, todo_key TEXT NOT NULL, asked_ts TEXT NOT NULL, accepted_ts TEXT);
+CREATE TABLE IF NOT EXISTS web_tabs(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, todo_key TEXT NOT NULL, app TEXT NOT NULL,
+    title TEXT NOT NULL, kind TEXT NOT NULL, first_ts TEXT NOT NULL, last_ts TEXT NOT NULL,
+    ticks INTEGER NOT NULL, url TEXT, tries INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS courses(
     id INTEGER PRIMARY KEY, name TEXT NOT NULL, active INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS assignments(
@@ -54,7 +58,7 @@ CREATE TABLE IF NOT EXISTS lms_state(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 TABLES = ("records", "audio", "events", "state", "idle_questions", "activity", "task_files",
           "window_spans", "files",
-          "launches", "launch_items", "resume_offers")
+          "launches", "launch_items", "resume_offers", "web_tabs")
 # 할 일과 LMS 내용. 기본 wipe 는 남기고 wipe --all 만 지운다.
 TODO_TABLES = ("courses", "assignments", "announcements", "tasks", "todo_done", "lms_state")
 
@@ -210,6 +214,39 @@ class Store:
             return None
         rows = self._rows("SELECT url FROM assignments WHERE id = ?", (int(number),))
         return rows[0]["url"] if rows else None
+
+    def see_web_tab(self, todo_key, app, title, kind, now, max_gap_sec):
+        """끊김 없이 이어지면 한 행을 늘린다."""
+        ts = to_text(now)
+        recent = to_text(now - timedelta(seconds=max_gap_sec))
+        with self._lock, self._db:
+            cursor = self._db.execute(
+                "UPDATE web_tabs SET last_ts = ?, ticks = ticks + 1 WHERE todo_key = ? "
+                "AND app = ? AND title = ? AND kind = ? AND last_ts >= ? AND last_ts < ?",
+                (ts, todo_key, app, title, kind, recent, ts))
+            if not cursor.rowcount:
+                self._db.execute(
+                    "INSERT INTO web_tabs (todo_key, app, title, kind, first_ts, last_ts, "
+                    "ticks, url, tries) VALUES (?, ?, ?, ?, ?, ?, 1, NULL, 0)",
+                    (todo_key, app, title, kind, ts, ts))
+
+    def web_tabs(self, todo_key=None) -> list[dict]:
+        return self._rows("SELECT * FROM web_tabs WHERE ? IS NULL OR todo_key = ? ORDER BY id",
+                          (todo_key, todo_key))
+
+    def unresolved_web_tabs(self, max_tries) -> list[dict]:
+        return self._rows(
+            "SELECT * FROM web_tabs WHERE url IS NULL AND tries < ? ORDER BY id", (max_tries,))
+
+    def set_web_tab_url(self, number, url):
+        """url 이 None 이면 못 찾은 횟수만 센다."""
+        with self._lock, self._db:
+            self._db.execute(
+                "UPDATE web_tabs SET url = ?, tries = tries + 1 WHERE id = ?", (url, number))
+
+    def delete_web_tab(self, number):
+        with self._lock, self._db:
+            self._db.execute("DELETE FROM web_tabs WHERE id = ?", (number,))
 
     def add_resume_offer(self, break_start, todo_key, asked):
         with self._lock, self._db:
