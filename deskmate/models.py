@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 KST = timezone(timedelta(hours=9))
 
 ACTIVE, READING, AWAY = "active", "reading", "away"
+EXCLUDED = "excluded"  # 기록 제외 단어에 걸린 틱
 
 
 @dataclass(frozen=True)

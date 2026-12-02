@@ -4,9 +4,9 @@ import time
 from datetime import datetime, timedelta
 
 from . import control, idle_review
-from .models import ACTIVE, AWAY, KST, READING, AudioSource, Record
+from .models import ACTIVE, AWAY, EXCLUDED, KST, READING, AudioSource, Record
 from .presence import decide_presence
-from .privacy import redact_title
+from .privacy import has_excluded_word, redact_title
 
 CRASH_EXIT_CODE = 1
 
@@ -35,6 +35,13 @@ class Recorder:
         hand_study = control.is_hand_study(self.store)
         self._fill_gap(sample.ts, hand_study)
 
+        if self._is_excluded(sample):
+            # 시각만 남긴다. 앱, 제목, 소리, 걸린 단어는 저장하지 않는다.
+            record = Record(sample.ts, "", None, EXCLUDED, EXCLUDED)
+            self.store.insert_records([record])
+            self._last_ts = sample.ts
+            return record
+
         exclude = self.cfg.exclude_apps
         # 공부 자료 판단은 제외 앱의 제목을 지우기 전에 한다. 제목은 저장되지 않는다.
         presence, reason = decide_presence(sample, self.cfg, hand_study)
@@ -52,6 +59,12 @@ class Recorder:
         if self.ask is not None and presence == ACTIVE:
             self._review_idle(sample.ts)
         return record
+
+    def _is_excluded(self, sample):
+        texts = [sample.app, sample.title]
+        for a in sample.audio:
+            texts += (a.app, a.title)
+        return any(has_excluded_word(t, self.cfg.exclude_words) for t in texts)
 
     def _fill_gap(self, now, hand_study):
         """실행 중에 틱이 크게 벌어졌으면 절전으로 보고 빈칸을 채운다."""

@@ -19,6 +19,7 @@ class Config:
     long_idle_sec: int = 3600
     audio_peak_threshold: float = 0.001
     exclude_apps: tuple[str, ...] = ()
+    exclude_words: tuple[str, ...] = ()
     study_programs: tuple[str, ...] = ()
     study_title_patterns: tuple[str, ...] = ("강의", "과제", "lecture")
     study_extensions: tuple[str, ...] = (
