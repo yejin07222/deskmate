@@ -55,3 +55,35 @@ def test_excluded_title_not_on_disk(data_dir, probe, clock):
     raw = db_bytes(data_dir)
     assert window_secret.encode() not in raw
     assert song_secret.encode() not in raw
+
+
+def test_excluded_word_tick_not_on_disk(data_dir, probe, clock):
+    """46-F: 걸린 틱의 앱 이름·창 제목·곡 제목과 걸린 단어는 DB 바이트에 없다."""
+    from deskmate.models import AudioSource
+    from deskmate.recorder import Recorder
+    from deskmate.store import Store
+
+    from conftest import all_records
+
+    cfg = make_config(data_dir, exclude_words=("SecretApp", "비밀일기"))
+    store = Store.open(data_dir)
+    recorder = Recorder(cfg, store, probe, clock)
+
+    # 앞 창이 걸리는 틱
+    probe.app, probe.title = "frontapp-XYZZY.exe", "SecretApp 창제목-PLUGH"
+    probe.audio = (AudioSource("player-QUUX.exe", "곡제목-FROB"),)
+    run_ticks(recorder, clock, 2)
+    # 소리 쪽만 걸리는 틱
+    probe.app, probe.title = "otherapp-GRUE.exe", "창제목-ZORK"
+    probe.audio = (AudioSource("music-WUMPUS.exe", "내비밀일기장 곡-NITFOL"),)
+    run_ticks(recorder, clock, 2)
+
+    rows = all_records(store)
+    store.close()
+
+    assert [r.reason for r in rows] == ["excluded"] * 4
+    raw = db_bytes(data_dir)
+    for marker in ("XYZZY", "PLUGH", "QUUX", "FROB", "GRUE", "ZORK", "WUMPUS", "NITFOL"):
+        assert marker.encode() not in raw, marker
+    assert b"secretapp" not in raw.lower()
+    assert "비밀일기".encode() not in raw

@@ -1,7 +1,9 @@
 """요구사항 1, 2, 3 — 기록기 틱."""
 from datetime import timedelta
 
-from conftest import T0, all_records, run_ticks
+import pytest
+
+from conftest import T0, all_records, make_config, run_ticks
 
 
 def test_tick_every_interval(recorder, store, probe, clock):
@@ -50,3 +52,91 @@ def test_sleep_gap_filled(recorder, store, clock):
     assert [r.ts for r in gap] == [T0 + timedelta(seconds=5 * i) for i in range(1, 121)]
     assert {(r.presence, r.reason) for r in gap} == {("away", "sleep")}
     assert all(len(r.audio) == 0 for r in gap)
+
+
+# 요구사항 46 — 기록 제외 단어. 가짜 단어만 쓴다.
+WORDS = ("SecretApp", "비밀일기")
+
+
+def _word_recorder(data_dir, store, probe, clock):
+    from deskmate.recorder import Recorder
+
+    return Recorder(make_config(data_dir, exclude_words=WORDS), store, probe, clock)
+
+
+def _assert_excluded(row):
+    assert (row.app, row.title, row.presence, row.reason) == ("", None, "excluded", "excluded")
+    assert row.audio == ()
+
+
+@pytest.mark.parametrize("app, title", [
+    ("chrome.exe", "SecretApp - Chrome"),
+    ("notepad.exe", "내비밀일기장"),
+    ("secretapp.exe", "깨끗한 제목"),
+])
+def test_excluded_word_leaves_only_time(data_dir, store, probe, clock, app, title):
+    """46-D: 시각만 있는 1행. 깨끗한 소리 항목도 저장하지 않는다."""
+    from deskmate.models import AudioSource
+
+    probe.app, probe.title = app, title
+    probe.audio = (AudioSource("spotify.exe", "가수 - 곡"),)
+    _word_recorder(data_dir, store, probe, clock).tick()
+
+    rows = all_records(store)
+    assert len(rows) == 1
+    assert rows[0].ts == T0
+    _assert_excluded(rows[0])
+
+
+def test_excluded_ticks_are_not_a_gap(data_dir, store, probe, clock):
+    """46-D: 제외가 이어져도 틱마다 1행이고 절전으로 채우지 않는다."""
+    recorder = _word_recorder(data_dir, store, probe, clock)
+    recorder.tick()
+    clock.advance(5)
+    probe.title = "SecretApp - Chrome"
+    run_ticks(recorder, clock, 6)
+    probe.title = "메모 - 메모장"
+    run_ticks(recorder, clock, 1)
+
+    rows = all_records(store)
+    assert [r.ts for r in rows] == [T0 + timedelta(seconds=5 * i) for i in range(8)]
+    assert [r.reason == "excluded" for r in rows] == [False] + [True] * 6 + [False]
+    assert (rows[-1].app, rows[-1].title) == ("notepad.exe", "메모 - 메모장")
+
+
+@pytest.mark.parametrize("audio_app, audio_title", [
+    ("secretapp.exe", None),
+    ("spotify.exe", "비밀일기를 쓰자"),
+    ("chrome.exe", "secretapp - chrome"),
+])
+def test_excluded_word_in_audio(data_dir, store, probe, clock, audio_app, audio_title):
+    """46-E: 앞 창은 깨끗해도 소리 내는 프로그램이 걸리면 틱 전체를 제외."""
+    from deskmate.models import AudioSource
+
+    probe.audio = (AudioSource("player.exe", "깨끗한 곡"),
+                   AudioSource(audio_app, audio_title))
+    _word_recorder(data_dir, store, probe, clock).tick()
+
+    rows = all_records(store)
+    assert len(rows) == 1
+    _assert_excluded(rows[0])
+
+
+@pytest.mark.parametrize("idle, locked, hand_study", [
+    (600.0, False, False),
+    (0.0, True, False),
+    (600.0, False, True),
+])
+def test_excluded_word_wins_over_presence(data_dir, store, probe, clock,
+                                          idle, locked, hand_study):
+    """46-G: 입력 없음·잠금·공부 모드에서도 걸리면 제외."""
+    from deskmate import control
+
+    probe.title = "SecretApp - 강의.pdf"
+    probe.idle, probe.locked = idle, locked
+    control.set_hand_study(store, hand_study)
+    _word_recorder(data_dir, store, probe, clock).tick()
+
+    rows = all_records(store)
+    assert len(rows) == 1
+    _assert_excluded(rows[0])

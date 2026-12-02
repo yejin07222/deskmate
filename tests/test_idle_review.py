@@ -3,7 +3,7 @@ import time
 
 import pytest
 
-from conftest import all_records, run_ticks, wait_until
+from conftest import all_records, make_config, run_ticks, wait_until
 
 
 class Asker:
@@ -65,3 +65,28 @@ def test_59_minutes_does_not_ask(cfg, store, probe, clock):
     time.sleep(0.2)
     assert ask.spans == []
     assert all(r.reason != "user_confirmed" for r in all_records(store))
+
+
+@pytest.mark.parametrize("answer", [True, False])
+def test_answer_does_not_change_excluded_row(data_dir, store, probe, clock, answer):
+    """46-G: 구간 안의 "기록 제외" 행은 "공부했나요?" 답이 바꾸지 않는다."""
+    from deskmate.idle_review import review_return
+    from deskmate.models import IdleSpan
+    from deskmate.recorder import Recorder
+
+    cfg = make_config(data_dir, exclude_words=("SecretApp", "비밀일기"))
+    recorder = Recorder(cfg, store, probe, clock)
+    probe.idle = 600.0
+    run_ticks(recorder, clock, 1)
+    probe.title = "비밀일기를 쓰자"
+    run_ticks(recorder, clock, 1)
+    probe.title = "메모 - 메모장"
+    run_ticks(recorder, clock, 1)
+
+    before = all_records(store)
+    review_return(store, IdleSpan(before[0].ts, before[-1].ts), answer)
+    after = all_records(store)
+
+    assert after[1] == before[1]
+    assert (after[1].presence, after[1].reason) == ("excluded", "excluded")
+    assert {after[0].reason, after[2].reason} == {"user_confirmed"}

@@ -1,0 +1,57 @@
+"""요구사항 46 — 기록 제외 단어 설정. 실제 config.toml 은 읽지 않는다."""
+import tomllib
+
+import pytest
+
+from conftest import ROOT, T0, all_records
+
+
+def _load(tmp_path, text):
+    from deskmate.config import load_config
+
+    path = tmp_path / "test-config.toml"
+    path.write_text(text, encoding="utf-8")
+    return load_config(path)
+
+
+def test_exclude_words_loaded(tmp_path):
+    cfg = _load(tmp_path, 'exclude_words = ["SecretApp", "비밀일기"]\n')
+    assert cfg.exclude_words == ("SecretApp", "비밀일기")
+
+
+@pytest.mark.parametrize("text", ["", "exclude_words = []\n"])
+def test_no_words_keeps_behavior(tmp_path, data_dir, store, probe, clock, text):
+    """46-H: 없거나 빈 목록이면 기존대로 저장한다."""
+    import dataclasses
+
+    from deskmate.recorder import Recorder
+
+    cfg = dataclasses.replace(_load(tmp_path, text), data_dir=data_dir)
+    assert cfg.exclude_words == ()
+
+    probe.title = "SecretApp - 비밀일기"
+    Recorder(cfg, store, probe, clock).tick()
+
+    (row,) = all_records(store)
+    assert (row.ts, row.app, row.title) == (T0, "notepad.exe", "SecretApp - 비밀일기")
+    assert (row.presence, row.reason) == ("active", "input")
+
+
+@pytest.mark.parametrize("value", ['"SecretApp"', "1", "true", '["SecretApp", 1]'])
+def test_exclude_words_must_be_string_list(tmp_path, value):
+    """46-H: 목록이 아니면 ConfigError ("알 수 없는 키"가 아니라 값 오류)."""
+    from deskmate.config import ConfigError
+
+    with pytest.raises(ConfigError, match="설정 값이 잘못됨: exclude_words"):
+        _load(tmp_path, f"exclude_words = {value}\n")
+
+
+def test_example_config_has_only_fake_words():
+    """46-I"""
+    from deskmate.config import load_config
+
+    path = ROOT / "config.example.toml"
+    with open(path, "rb") as f:
+        raw = tomllib.load(f)
+    assert raw.get("exclude_words") == ["SecretApp", "비밀일기"]
+    assert load_config(path).exclude_words == ("SecretApp", "비밀일기")
