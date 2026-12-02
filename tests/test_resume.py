@@ -168,3 +168,25 @@ def test_web_only_when_browser_closed(tmp_path, cfg, store, probe, clock, browse
     resume.accept(store, cfg, web.key, clock.now(), left, opener)
     expected = [] if browser_open else ["https://site.example.com/p?page=2"]
     assert web_opened(opener) == expected
+
+
+def test_web_resume_does_not_start_browser_separately(tmp_path, cfg, store, probe, clock):
+    from deskmate import resume
+    from deskmate.models import AudioSource
+    from stage4 import Web, url
+
+    web = Web(tmp_path / "web", cfg, store, probe, clock)
+    web.start()
+    probe.audio = (AudioSource("whale.exe", "page - Whale"),)
+    web.see("page", 6)
+    probe.audio = ()
+    web.resolve()
+    show(probe, web.blank)
+    probe.idle = 600.0
+    web.run(6)
+    probe.idle = 0.0
+    web.run(1)
+
+    opener = Opener()
+    resume.accept(store, cfg, web.key, clock.now(), (), opener)
+    assert opener.opened == [url("page")]

@@ -232,3 +232,25 @@ def test_web_unresolved_is_counted(web):
     web.tab("방문 기록에 없는 탭", 2)
     web.resolve()
     assert launch_metrics.measure(web.store, number).web_unresolved == 1
+
+
+def test_web_sounding_browser_is_not_unneeded_when_not_started_separately(web):
+    """M-B: 작업 동반 브라우저는 따로 켜지 않아도 두 방식 모두에서 뺀다."""
+    from deskmate import launch_metrics
+    from deskmate.models import AudioSource
+
+    web.start()
+    web.visit(_w("music")[1], "music")
+    web.probe.audio = (AudioSource("whale.exe", "music - Whale"),)
+    show(web.probe, web.window("전혀 다른 탭"))
+    web.probe.app, web.probe.title = "winword.exe", "report.docx - Word"
+    web.run(3)
+    web.resolve()
+    web.close()
+    _, number = web.launch((web.blank,))
+    web.probe.app, web.probe.title = "explorer.exe", "바탕 화면"
+    web.run(11)
+    result = launch_metrics.measure(web.store, number)
+
+    assert ("program", "whale.exe") not in result.redo_unneeded
+    assert ("program", "whale.exe") not in result.ours_unneeded

@@ -297,3 +297,41 @@ def test_web_page_passes_playing_titles(web, clock):
     app.handle("POST", "/start", {"Host": f"127.0.0.1:{web.cfg.web_port}"},
                urlencode({"token": app.token, "key": web.key}).encode())
     assert web_opened(opener) == []
+
+
+# 주소를 열 브라우저는 작업 동반 프로그램으로 따로 켜지 않는다
+def _sounding(web, app="whale.exe"):
+    from deskmate.models import AudioSource
+
+    web.probe.audio = (AudioSource(app, "page" + (" - Whale" if app == "whale.exe" else "")),)
+
+
+def test_web_browser_with_addresses_is_not_started_separately(web):
+    from stage4 import url
+
+    web.start()
+    _sounding(web)
+    web.see("page", 2)
+    _, opener = _web_launch(web)
+    assert opener.opened == [url("page")]
+
+
+def test_web_browser_without_address_is_started(web):
+    web.start()
+    _sounding(web)
+    web.tab("no history", 2)
+    _, opener = _web_launch(web)
+    assert opener.opened == [web.exe["whale.exe"]]
+
+
+def test_web_other_browser_without_address_is_still_started(web):
+    from deskmate.models import AudioSource
+    from stage4 import url
+
+    web.start()
+    web.probe.audio = (AudioSource("chrome.exe", "no history - Google Chrome"),)
+    web.tab("no history", 2, "chrome.exe")
+    web.probe.audio = ()
+    web.see("page", 2)
+    _, opener = _web_launch(web)
+    assert sorted(opener.opened) == sorted([web.exe["chrome.exe"], url("page")])
