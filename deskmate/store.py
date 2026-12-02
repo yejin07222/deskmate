@@ -28,6 +28,12 @@ CREATE TABLE IF NOT EXISTS window_spans(
     id INTEGER PRIMARY KEY AUTOINCREMENT, app TEXT NOT NULL, exe_path TEXT, title TEXT,
     file_name TEXT, first_ts TEXT NOT NULL, last_ts TEXT NOT NULL, closed INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS files(name TEXT PRIMARY KEY, path TEXT NOT NULL, seen_ts TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS launches(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, source TEXT NOT NULL,
+    todo_key TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS launch_items(
+    launch_id INTEGER NOT NULL, "set" TEXT NOT NULL, kind TEXT NOT NULL, item TEXT NOT NULL,
+    result TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS courses(
     id INTEGER PRIMARY KEY, name TEXT NOT NULL, active INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS assignments(
@@ -45,7 +51,8 @@ CREATE TABLE IF NOT EXISTS todo_done(
 CREATE TABLE IF NOT EXISTS lms_state(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 TABLES = ("records", "audio", "events", "state", "idle_questions", "activity", "task_files",
-          "window_spans", "files")
+          "window_spans", "files",
+          "launches", "launch_items")
 # 할 일과 LMS 내용. 기본 wipe 는 남기고 wipe --all 만 지운다.
 TODO_TABLES = ("courses", "assignments", "announcements", "tasks", "todo_done", "lms_state")
 
@@ -201,6 +208,24 @@ class Store:
             return None
         rows = self._rows("SELECT url FROM assignments WHERE id = ?", (int(number),))
         return rows[0]["url"] if rows else None
+
+    def add_launch(self, now, source, todo_key, rows) -> int:
+        """rows: (set, (종류, 값), 결과)."""
+        with self._lock, self._db:
+            number = self._db.execute(
+                "INSERT INTO launches (ts, source, todo_key) VALUES (?, ?, ?)",
+                (to_text(now), source, todo_key)).lastrowid
+            self._db.executemany(
+                "INSERT INTO launch_items VALUES (?, ?, ?, ?, ?)",
+                [(number, group, kind, value, result)
+                 for group, (kind, value), result in rows])
+        return number
+
+    def launches(self) -> list[dict]:
+        return self._rows("SELECT * FROM launches ORDER BY id")
+
+    def launch_items(self, launch_id) -> list[dict]:
+        return self._rows("SELECT * FROM launch_items WHERE launch_id = ?", (launch_id,))
 
     def insert_records(self, records) -> int:
         inserted = 0
