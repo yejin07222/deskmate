@@ -115,7 +115,7 @@ def _todo_line(item) -> str:
 def _todo(args, store) -> int:
     try:
         if args.action == "list":
-            items = todos.list_todos(store, include_done=args.all)
+            items = todos.list_todos(store, include_done=args.all, now=SystemClock().now())
             print("\n".join(map(_todo_line, items)) if items else "할 일 없음")
         elif args.action == "add":
             key = todos.add(store, args.title, due=args.due,
@@ -157,7 +157,8 @@ def _parser():
     wipe.add_argument("--all", action="store_true", help="할 일과 LMS 내용까지 삭제")
 
     actions = commands.add_parser("todo").add_subparsers(dest="action", required=True)
-    actions.add_parser("list").add_argument("--all", action="store_true")
+    actions.add_parser("list").add_argument(
+        "--all", action="store_true", help="끝난 일과 마감이 7일 넘게 지난 일까지 표시")
     add = actions.add_parser("add")
     add.add_argument("title")
     add.add_argument("--due")

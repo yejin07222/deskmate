@@ -173,11 +173,11 @@ class Store:
             names = [column[0] for column in cursor.description]
             return [dict(zip(names, row)) for row in cursor]
 
-    def set_active_courses(self, courses):
-        """courses: (id, name) 목록. 여기 없는 과목은 active=0."""
+    def set_courses(self, courses):
+        """courses: (id, name, active) 목록. 여기 없는 과목은 active=0."""
         with self._lock, self._db:
             self._db.execute("UPDATE courses SET active = 0")
-            self._db.executemany("INSERT OR REPLACE INTO courses VALUES (?, ?, 1)", courses)
+            self._db.executemany("INSERT OR REPLACE INTO courses VALUES (?, ?, ?)", courses)
 
     def replace_course(self, course_id, assignments, announcements):
         """한 과목을 한 트랜잭션으로 교체한다. 없어진 과제는 지우지 않고 gone=1."""

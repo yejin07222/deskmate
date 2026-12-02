@@ -14,6 +14,16 @@ def _time(text):
     return None if moment is None else to_text(moment)
 
 
+def _ended(course, now) -> bool:
+    """과목 종료일, 없으면 학기 종료일이 지났는지. 알 수 없으면 False."""
+    end = course.get("end_at") or (course.get("term") or {}).get("end_at")
+    try:
+        moment = parse_due(end)
+    except (TypeError, ValueError):
+        return False
+    return moment is not None and moment < now
+
+
 def _assignment(raw) -> dict:
     submission = raw.get("submission") or {}
     state = submission.get("workflow_state")
@@ -36,11 +46,14 @@ def _announcement(raw) -> dict:
 def sync(client, store, now) -> list[str]:
     """실패한 과목 이름 목록. 과목 목록 조회가 실패하면 CanvasError 이고 아무것도 안 바뀐다."""
     # 수강 기간이 제한된 과목은 이름 없이 id 만 온다.
-    courses = [(c["id"], c["name"]) for c in client.courses() if c.get("name")]
-    store.set_active_courses(courses)
+    courses = [(c["id"], c["name"], not _ended(c, now))
+               for c in client.courses() if c.get("name")]
+    store.set_courses(courses)
 
     failed = []
-    for course_id, name in courses:
+    for course_id, name, active in courses:
+        if not active:
+            continue
         try:
             # 둘 다 끝까지 받은 뒤에만 바꾼다.
             assignments = [_assignment(a) for a in client.assignments(course_id)]

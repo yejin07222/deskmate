@@ -312,6 +312,7 @@ REQUIREMENTS.md 46번 문장은 한글 포함 일치로 이미 고쳤다(커밋 
 | 10-G | 한 과목 조회가 실패해도 나머지 과목은 계속 동기화한다. 실패한 과목은 이전 내용이 그대로 남고, 끝에 실패한 과목 이름을 알리며 종료 코드가 0이 아니다 | `test_lms_sync.py` |
 | 10-H | 수강 목록에 없는 과목은 `active=0`이 되고 그 과제는 할 일 목록(`--all` 포함)에서 숨는다. 저장 내용은 지우지 않으며, 다시 나타나면 `active=1`. 과목 목록 조회가 실패하면 아무것도 바꾸지 않는다 | `test_lms_sync.py`, `test_todos.py` |
 | 10-I | 기본 transport는 리다이렉트를 따라가지 않고 3xx를 그대로 돌려준다 | `test_canvas.py` |
+| 10-J | 과목의 `end_at`(없으면 학기 `term.end_at`)이 지났으면 `active=0`이 되고 과제·공지를 조회하지 않는다. 저장 내용은 지우지 않는다. 종료일 정보가 없으면 수강 중으로 둔다 | `test_lms_sync.py`, `test_canvas.py` |
 | 11 | `sync` 전체에서 나간 요청이 모두 GET이고 본문이 없다. 클라이언트에는 메서드를 고르는 인자나 쓰기 함수가 없다 | `test_canvas.py` |
 | 12-A | `2026-12-10T14:59:00Z` → `2026-12-10T23:59:00+09:00`. 날짜가 넘어가는 경우 포함. 마감, 제출, 게시, 동기화 시각 모두 `+09:00` | `test_times.py`, `test_lms_sync.py` |
 | 12-B | 날짜만 있는 값 `2026-12-10` → 그날 23:59 KST (LMS와 직접 입력 모두) | `test_times.py`, `test_todos.py` |
@@ -323,6 +324,7 @@ REQUIREMENTS.md 46번 문장은 한글 포함 일치로 이미 고쳤다(커밋 
 | 13-E | `submission_types`가 `on_paper`·`none`뿐인 과제는 "온라인 제출 없음"으로 표시되고, 채점돼도 직접 표시하기 전에는 완료가 아니다 | `test_todos.py`, `test_cli_todo.py` |
 | 13-F | 직접 표시·해제한 뒤(`changed_ts`) 더 늦은 `submitted_at`이 들어오면 완료로 바뀐다. 제출이 더 먼저면 직접 표시한 값이 `sync` 뒤에도 유지된다 | `test_todos.py`, `test_lms_sync.py` |
 | 13-G | LMS에서 없어진 과제는 DB에 남고 "사라짐"으로 표시돼 목록(`--all` 포함)에서 숨는다. 다시 나타나면 표시가 풀리고 완료 표시도 그대로다. 조회에 실패한 과목은 아무것도 "사라짐"이 되지 않는다 | `test_lms_sync.py`, `test_todos.py` |
+| 13-H | 마감이 7일 넘게 지난 미완료 항목(직접 넣은 일·일정 포함)은 기본 목록에서 숨고 `--all`에서만 보인다. 마감 없는 항목은 숨기지 않는다 | `test_todos.py`, `test_cli_todo.py` |
 | W-A | `wipe`는 사용 기록만 지운다. 직접 넣은 일, 완료 표시, LMS 내용은 남는다 | `test_wipe.py` |
 | W-B | `wipe --all`은 전부 지우고, 지운 제목·본문이 `.db`/`-wal` 바이트에 남지 않는다. 일시정지 상태는 지금처럼 유지한다 | `test_wipe.py` |
 
@@ -344,7 +346,7 @@ REQUIREMENTS.md 46번 문장은 한글 포함 일치로 이미 고쳤다(커밋 
 시각 저장은 기존 `store.to_text` / `from_text`, 시간대는 `models.KST`를 재사용한다.
 
 #### Canvas 요청 (모두 GET, `per_page=100`)
-- `/api/v1/courses?enrollment_state=active`
+- `/api/v1/courses?enrollment_state=active&include[]=term`
 - `/api/v1/courses/:id/assignments?include[]=submission`
 - `/api/v1/announcements?context_codes[]=course_<id>&start_date=…&end_date=…` — 기본 조회 기간이 짧으므로 최근 180일을 명시
 
@@ -353,7 +355,7 @@ REQUIREMENTS.md 46번 문장은 한글 포함 일치로 이미 고쳤다(커밋 
 온라인 제출 없음: `submission_types`의 값이 모두 `on_paper` 또는 `none`.
 
 #### 데이터
-- `courses(id, name, active)` — `sync` 때 수강 목록에 없는 과목은 `active=0`
+- `courses(id, name, active)` — `sync` 때 수강 목록에 없거나 종료일이 지난 과목은 `active=0`
 - `assignments(id, course_id, name, due_at NULL, url, submitted, excused, submitted_at NULL, graded_at NULL, online, gone)`
 - `announcements(id, course_id, title, message, posted_at)`
 - `tasks(id AUTOINCREMENT, kind 'task'|'event', title, due_at NULL, course NULL)` — 직접 넣은 일
@@ -375,7 +377,7 @@ LMS에는 아무것도 쓰지 않으므로 완료 표시는 DeskMate 안에만 �
 #### CLI
 ```
 python.exe -m deskmate sync
-python.exe -m deskmate todo list [--all]          # 기본은 안 끝난 것만
+python.exe -m deskmate todo list [--all]          # 기본은 안 끝났고 마감이 7일 넘게 지나지 않은 것만
 python.exe -m deskmate todo add "제목" [--due "2026-12-10" | "2026-12-10 15:00"] [--event] [--course 이름]
 python.exe -m deskmate todo edit my:3 [--title …] [--due … | --no-due]
 python.exe -m deskmate todo delete my:3
@@ -399,7 +401,8 @@ python.exe -m deskmate wipe [--all] [--yes]
 - 미제출로 0점 채점된 과제도 `graded`라서 제출(완료)로 보인다. 다시 해야 하면 `todo undo`로 해제한다.
 - 화면의 체크리스트와 "시작" 버튼(39번)은 나중 단계. 지금은 CLI.
 - `sync`는 수동 실행. 자동 주기 동기화는 계획·개입 단계에서 정한다.
-- 대상은 현재 수강 중인 과목. 목록에서 빠진 과목(`active=0`)의 저장 내용은 지우지 않고 할 일 목록에서만 숨긴다.
+- 종료일은 과목 `end_at`이 학기 `end_at`보다 우선한다. 해석할 수 없는 값은 정보 없음으로 본다.
+- 대상은 현재 수강 중인 과목. 목록에서 빠지거나 끝난 과목(`active=0`)의 저장 내용은 지우지 않고 할 일 목록에서만 숨긴다.
 - 기록 제외 단어(46번)는 사용 기록용이라 LMS 내용과 직접 넣은 일에는 적용하지 않는다.
 - 개인 일정도 같은 목록에 넣고 완료 표시를 할 수 있다.
 - 커밋 전 자동 검사(45번)는 이번 범위 아님. `.env`, `config.toml`, `data/`는 이미 gitignore.

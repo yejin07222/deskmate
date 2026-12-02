@@ -43,7 +43,8 @@ class CanvasClient:
         self._transport = transport
 
     def courses(self) -> list[dict]:
-        return self._get_all("/api/v1/courses", [("enrollment_state", "active")])
+        return self._get_all("/api/v1/courses", [("enrollment_state", "active"),
+                                                 ("include[]", "term")])
 
     def assignments(self, course_id) -> list[dict]:
         return self._get_all(f"/api/v1/courses/{int(course_id)}/assignments",

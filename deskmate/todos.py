@@ -4,13 +4,16 @@ key 는 "lms:<과제 id>" 또는 "my:<id>".
 """
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
+from .models import KST
 from .store import from_text, to_text
 from .times import parse_due
 
 KEY = re.compile(r"(lms|my):([0-9]{1,18})")
 KINDS = ("task", "event")
+# 마감이 이보다 오래 지난 미완료 항목은 기본 목록에서 숨긴다.
+OVERDUE_LIMIT = timedelta(days=7)
 
 
 class TodoError(Exception):
@@ -100,8 +103,11 @@ def _lms_done(row, mark) -> bool:
     return done
 
 
-def list_todos(store, include_done=False) -> list[Todo]:
-    """마감 순. 마감 없는 항목은 맨 뒤."""
+def list_todos(store, include_done=False, now=None) -> list[Todo]:
+    """마감 순. 마감 없는 항목은 맨 뒤.
+
+    include_done 이 아니면 끝난 항목과 마감이 7일 넘게 지난 항목을 뺀다.
+    """
     marks = store.done_marks()
     items = []
     for row in store.visible_assignments():
@@ -115,4 +121,7 @@ def list_todos(store, include_done=False) -> list[Todo]:
         items.append(Todo(key, row["title"], parse_due(row["due_at"]), row["course"],
                           row["kind"], done))
     items.sort(key=lambda t: (t.due is None, t.due.timestamp() if t.due else 0, t.key))
-    return [t for t in items if include_done or not t.done]
+    if include_done:
+        return items
+    cutoff = (now or datetime.now(KST)) - OVERDUE_LIMIT
+    return [t for t in items if not t.done and (t.due is None or t.due >= cutoff)]
