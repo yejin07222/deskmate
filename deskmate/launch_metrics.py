@@ -2,6 +2,8 @@
 from dataclasses import dataclass
 from datetime import timedelta
 
+from . import environment
+from .history import canonical
 from .store import from_text
 
 WINDOW = timedelta(minutes=10)
@@ -17,6 +19,21 @@ class Metrics:
     redo_unneeded: frozenset
     ours_unneeded: frozenset
     incomplete: bool
+    web_unresolved: int = 0  # 10분 안의 탭 중 주소를 못 찾은 수 (incomplete 와 별개)
+
+
+def _seconds_within(row, began, end) -> float:
+    """탭 구간 중 began~end 에 앞에 있던 시간. 틱 하나의 길이를 더한다."""
+    first, last = from_text(row["first_ts"]), from_text(row["last_ts"])
+    step = (last - first).total_seconds() / (row["ticks"] - 1) if row["ticks"] > 1 else 5
+    return max(0.0, (min(last, end) - max(first, began)).total_seconds()) + step
+
+
+def _closed_early(rows, began) -> bool:
+    """began 부터 1분 안에 보인 창 구간이 있고, 모두 1분 안에 닫혔다."""
+    seen = [s for s in rows if from_text(s["first_ts"]) < began + FAST_CLOSE]
+    return bool(seen) and len(seen) == len(rows) and all(
+        s["closed"] and from_text(s["last_ts"]) < began + FAST_CLOSE for s in seen)
 
 
 def measure(store, launch_id) -> Metrics:
@@ -44,12 +61,39 @@ def measure(store, launch_id) -> Metrics:
         spans.setdefault(item, []).append(span)
     seen = {item for item, rows in spans.items()
             if any(from_text(s["first_ts"]) >= began for s in rows)}
+    tabs = store.web_tabs(launch["todo_key"])
+    in_window = [r for r in tabs
+                 if from_text(r["first_ts"]) <= end and from_text(r["last_ts"]) >= began]
+    watched, web_front, unresolved = {}, set(), set()
+    for row in in_window:
+        if row["url"] is None:
+            unresolved.add((row["app"], row["title"]))
+            continue
+        item = ("web", canonical(row["url"]))
+        if row["kind"] == "front":
+            web_front.add(item)
+            watched[item] = watched.get(item, 0) + _seconds_within(row, began, end)
+    seen |= {item for item, seconds in watched.items()
+             if seconds >= environment.TAB_MIN_SEC}
+    # "시작"과 같은 초의 틱은 새 구간이 되므로 그 직전까지를 본다.
+    before = began - timedelta(seconds=1)
+    sound = environment.build(store, launch["todo_key"], before).sound_url
+    if sound:
+        companions.add(("web", sound))
+
     added = seen - ours - sets["already_open"]
-    if any(kind == "url" for kind, _ in ours):  # 우리가 연 주소 때문에 뜬 브라우저
+    if any(kind in ("url", "web") for kind, _ in ours):  # 우리가 연 주소 때문에 뜬 브라우저
         added -= {("program", app) for app in BROWSERS}
 
     closed_fast = set()
+    apps_of = {("web", canonical(r["url"])): r["app"] for r in tabs if r["url"]}
     for item in ours:
+        if item[0] == "web":  # 탭 닫힘은 알 수 없어 그 브라우저의 창으로 본다
+            windows = [s for rows in spans.values() for s in rows
+                       if s["app"] == apps_of.get(item)]
+            if _closed_early(windows, began):
+                closed_fast.add(item)
+            continue
         early = [s for s in spans.get(item, ())
                  if from_text(s["first_ts"]) < began + FAST_CLOSE]
         if early:
@@ -59,11 +103,11 @@ def measure(store, launch_id) -> Metrics:
 
     apps = {r.ts: r.app.lower() for r in store.records_between(began, end)}
     front = {("file", a.file) if a.file else ("program", apps.get(a.ts, ""))
-             for a in store.activity_between(began, end)}
+             for a in store.activity_between(began, end)} | web_front
 
     def unneeded(items):
         return frozenset(i for i in items - front - companions if i[0] != "url")
 
     incomplete = any(e.kind in ("pause", "stop") for e in store.events_between(began, end))
     return Metrics(frozenset(added), frozenset(closed_fast), frozenset(added - previous),
-                   unneeded(previous), unneeded(ours), incomplete)
+                   unneeded(previous), unneeded(ours), incomplete, len(unresolved))
