@@ -1,4 +1,4 @@
-"""자리 비움 / 읽기·손공부 판단. 소리는 보지 않는다."""
+"""자리 비움 / 공부 판단. 소리는 보지 않는다."""
 from .models import ACTIVE, AWAY, READING
 from .study import is_study_material
 

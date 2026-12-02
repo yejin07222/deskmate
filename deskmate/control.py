@@ -1,4 +1,4 @@
-"""일시정지·손공부·중지 신호. CLI·단축키·기록기는 state 테이블로 주고받는다."""
+"""일시정지·공부 모드·중지 신호. CLI·단축키·기록기는 state 테이블로 주고받는다."""
 
 
 def set_paused(store, paused: bool, now):

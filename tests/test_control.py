@@ -1,4 +1,4 @@
-"""요구사항 5, 8 — 손공부 모드, 일시정지·재개."""
+"""요구사항 5, 8 — 공부 모드, 일시정지·재개."""
 from conftest import all_records, run_ticks
 
 

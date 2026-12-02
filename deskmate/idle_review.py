@@ -3,7 +3,7 @@ from datetime import datetime
 
 from .models import ACTIVE, AWAY, KST, READING, IdleSpan
 
-# 손공부·이미 확인한 구간은 묻지 않는다.
+# 공부 모드·이미 확인한 구간은 묻지 않는다.
 IDLE_REASONS = ("lock", "sleep", "idle_away", "idle_study")
 
 

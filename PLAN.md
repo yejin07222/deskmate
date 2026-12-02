@@ -6,7 +6,7 @@ DeskMate는 사용 기록 → 분류 → 계획 → 개입 → 작업 환경 복
 
 이번 개정(REQUIREMENTS.md 새 버전 반영):
 - **새 요구사항 2번**(소리를 내는 프로그램 + 읽을 수 있으면 그 창 제목)을 추가. 이후 "작업 동반"(17번), 작업 동반 프로그램 복원(20·21번)의 원재료다.
-- 이전 계획의 2~8번은 **3~9번으로 번호가 하나씩 밀림**. 내용(자리 비움 3, 입력 없음 질문 4, 손공부 모드 5, 저장 6, 제외 목록 7, 일시정지·삭제 8, 자동 시작 9)은 유지하되 합격 기준·스키마를 오디오에 맞게 고침.
+- 이전 계획의 2~8번은 **3~9번으로 번호가 하나씩 밀림**. 내용(자리 비움 3, 입력 없음 질문 4, 공부 모드 5, 저장 6, 제외 목록 7, 일시정지·삭제 8, 자동 시작 9)은 유지하되 합격 기준·스키마를 오디오에 맞게 고침.
 - 휴식(넷플릭스·게임 등)은 나쁜 것이 아니라는 원칙에 따라, 1단계는 **판단 없이 사실만 기록**한다 (분류는 3단계).
 
 현재 저장소는 `REQUIREMENTS.md`, `.gitignore`뿐이다. 승인하면 이 문서를 `PLAN.md`로 저장하고 **멈춘다.** 구현은 별도 지시 후 시작한다.
@@ -35,9 +35,9 @@ DeskMate는 사용 기록 → 분류 → 계획 → 개입 → 작업 환경 복
 |---|---|---|---|---|
 | 1 | 5초마다 앞 창 기록 | 가짜 시계·프로브로 60초(12틱)를 돌리면 **정확히 12행**, 시각 간격 5초, 각 행의 `app`·`title`이 그 순간의 맨 앞 창과 같다. *수동:* `run`을 1분 켜고 창을 바꿔 쓴 뒤 `status` 최근 행이 실제와 일치. | 자동+수동 | `test_recorder.py::test_tick_every_interval` |
 | 2 | 소리 내는 프로그램 기록 | 가짜 오디오 프로브가 ① 소리 나는 `spotify.exe`(창 제목 "가수 - 곡") ② 소리 나는 `chrome.exe`(제목 못 읽음) ③ 무음 세션 `vlc.exe` ④ 뮤트된 `teams.exe`를 돌려줄 때, 그 틱의 오디오 기록은 **①②만**이고 ①의 제목은 "가수 - 곡", ②의 제목은 NULL. 맨 앞 창이 메모장이어도 오디오 행은 남는다. 소리가 없으면 오디오 행 0개. *수동:* Spotify 재생 + 메모장을 앞에 두고 `status`에 `spotify.exe` + 곡 제목. | 자동+수동 | `test_audio.py`, `test_recorder.py::test_audio_saved_with_tick` |
-| 3 | 자리 비움 / 읽기·손공부 | 표 기반 테스트 한 개: ① 잠금 → `away/lock` ② 입력 없음 179초 → `active` ③ 180초 + 강의 PDF 창 → `reading/idle_study` ④ 180초 + 공부 자료 아닌 창 → `away/idle_away` ⑤ 틱 사이 10분 공백(절전) → 5초 간격 120행 `away/sleep`. | 자동 | `test_presence.py::test_decide_table`, `test_recorder.py::test_sleep_gap_filled` |
+| 3 | 자리 비움 / 공부 | 표 기반 테스트 한 개: ① 잠금 → `away/lock` ② 입력 없음 179초 → `active` ③ 180초 + 강의 PDF 창 → `reading/idle_study` ④ 180초 + 공부 자료 아닌 창 → `away/idle_away` ⑤ 틱 사이 10분 공백(절전) → 5초 간격 120행 `away/sleep`. | 자동 | `test_presence.py::test_decide_table`, `test_recorder.py::test_sleep_gap_filled` |
 | 4 | 1시간 입력 없음 → 복귀 시 질문 | 70분 입력 없음 뒤 입력 복귀: 묻기 콜백이 **정확히 1번** 호출(구간 시작·끝 전달). "예"면 구간 전체 `reading/user_confirmed`, "아니오"면 `away/user_confirmed`. 59분이면 호출 0번. 같은 구간은 다시 묻지 않음. | 자동 | `test_idle_review.py` |
-| 5 | 손공부 모드 | 모드 ON + 입력 없음 10분 + 공부 자료 아닌 창 → `reading/hand_study`. OFF 다음 틱부터 `away`. *수동:* `hand-study on` 후 가만히 4분 → `status`가 `reading`. | 자동+수동 | `test_presence.py`, `test_control.py` |
+| 5 | 공부 모드 | 모드 ON + 입력 없음 10분 + 공부 자료 아닌 창 → `reading/hand_study`. OFF 다음 틱부터 `away`. *수동:* `hand-study on` 후 가만히 4분 → `status`가 `reading`. | 자동+수동 | `test_presence.py`, `test_control.py` |
 | 6 | SQLite 파일에만 저장 | 틱 3번을 임시 폴더에서 돌린 전후로 파일 시스템을 비교해 새로 생긴 파일이 **`data/` 아래 `.db`(+`-wal`/`-shm`)뿐**(로그·json·csv 없음). 오류 기록도 DB `events` 테이블로만. | 자동 | `test_store.py::test_only_sqlite_in_data_dir` |
 | 7 | 제외 목록: 이름만 저장 | 제외 목록에 `KakaoTalk.exe`(대소문자·`.exe` 유무 무시) → 앞 창이든 **오디오 항목이든** `app`은 저장, `title`은 NULL. 닫은 뒤 `.db`/`.db-wal` 바이트에 원래 제목 문자열(앞 창 제목, 곡 제목 모두)이 없다. | 자동 | `test_privacy.py`, `test_store.py::test_excluded_title_not_on_disk` |
 | 8a | 단축키 일시정지·재개 | 일시정지 중 틱 3번 → 앞 창·오디오 행 모두 0개 증가, 재개 후 다시 증가. 일시정지 구간을 절전 공백으로 오인해 `away`로 채우지 않는다. `"ctrl+alt+shift+p"` → (modifier, vk) 정확히 파싱. *수동:* 실제 단축키로 토글, `status`가 paused/running 표시. | 자동+수동 | `test_control.py`, `test_winapi_pure.py::test_parse_hotkey` |
@@ -69,7 +69,7 @@ deskmate/
 │   ├─ presence.py             # decide_presence
 │   ├─ privacy.py              # redact_title
 │   ├─ store.py                # SQLite (records/audio/events/state/idle_questions)
-│   ├─ control.py              # 일시정지·손공부·중지 플래그 (store의 state 테이블)
+│   ├─ control.py              # 일시정지·공부 모드·중지 플래그 (store의 state 테이블)
 │   ├─ audio.py                # 소리 세션 조회(어댑터) + 필터 순수 함수      ← 신규
 │   ├─ recorder.py             # Recorder (틱, 공백 채우기, 실행 루프)
 │   ├─ idle_review.py          # 1시간 이상 입력 없음 구간 찾기·질문·기록 수정
@@ -100,7 +100,7 @@ deskmate/
 | presence | reason | 뜻 |
 |---|---|---|
 | `active` | `input` | 최근 3분 안에 입력이 있었음 (분류는 3단계 몫) |
-| `reading` | `idle_study` / `hand_study` / `user_confirmed` | 읽기·손공부 |
+| `reading` | `idle_study` / `hand_study` / `user_confirmed` | 공부 |
 | `away` | `lock` / `sleep` / `idle_away` / `user_confirmed` | 자리 비움 |
 
 오디오는 **presence 판단에 쓰지 않는다**(3번은 입력 기준). 다만 전부 저장해 두므로, 입력 없이 넷플릭스를 보던 시간이 1단계에선 `away/idle_away`로 남아도 3단계에서 오디오를 근거로 "휴식"으로 다시 해석할 수 있다.
@@ -126,7 +126,7 @@ deskmate/
 | 함수 | 입력 | 출력 / 규칙 |
 |---|---|---|
 | `is_study_material(app, title, cfg)` | 프로그램명, 제목, Config | `bool`. 공부용 프로그램·제목 패턴·확장자(`.pdf .pptx` …) 중 하나라도 맞으면 True. |
-| `decide_presence(sample, cfg, hand_study)` | `Sample`, `Config`, `bool` | `(presence, reason)`. **우선순위:** ① 잠금 아니고 `idle < 180` → `active/input` ② 손공부 모드 → `reading/hand_study` ③ 잠금 → `away/lock` ④ 공부 자료 → `reading/idle_study` ⑤ 그 외 `away/idle_away`. 오디오는 보지 않음. |
+| `decide_presence(sample, cfg, hand_study)` | `Sample`, `Config`, `bool` | `(presence, reason)`. **우선순위:** ① 잠금 아니고 `idle < 180` → `active/input` ② 공부 모드 → `reading/hand_study` ③ 잠금 → `away/lock` ④ 공부 자료 → `reading/idle_study` ⑤ 그 외 `away/idle_away`. 오디오는 보지 않음. |
 | `redact_title(app, title, exclude_apps)` | 프로그램명, 제목, 제외 목록 | `str \| None`. 제외 앱이면 `None`. 대소문자·`.exe` 유무 무시. **앞 창과 오디오 항목 둘 다에 적용.** |
 
 ### 소리 — `audio.py`
@@ -155,7 +155,7 @@ deskmate/
 | 함수 | 입력 | 출력 / 규칙 |
 |---|---|---|
 | `Recorder(cfg, store, probe, clock, ask=None)` | `probe.sample() -> Sample`, `clock.now() -> datetime`, `ask(span) -> bool\|None` | 의존성 주입 (가짜 주입이 테스트의 핵심) |
-| `tick()` | – | `Record \| None`. 일시정지면 `None`(저장 0). 직전 틱과 `3×interval` 넘게 벌어졌고 같은 실행 안이며 일시정지 구간이 아니면 **절전 공백을 5초 단위로 채움**(손공부면 `reading/hand_study`, 아니면 `away/sleep`; 공백 행에 오디오 없음). 꺼져 있던 공백(`start` 이벤트 직전)은 채우지 않음. 이어서 앞 창·오디오 모두 `redact_title` → `decide_presence` → 저장 → `idle_review`. |
+| `tick()` | – | `Record \| None`. 일시정지면 `None`(저장 0). 직전 틱과 `3×interval` 넘게 벌어졌고 같은 실행 안이며 일시정지 구간이 아니면 **절전 공백을 5초 단위로 채움**(공부 모드면 `reading/hand_study`, 아니면 `away/sleep`; 공백 행에 오디오 없음). 꺼져 있던 공백(`start` 이벤트 직전)은 채우지 않음. 이어서 앞 창·오디오 모두 `redact_title` → `decide_presence` → 저장 → `idle_review`. |
 | `run(stop: threading.Event)` | – | 5초마다 `tick()`, `monotonic` 기준 스케줄(누적 오차 없음). 오디오 조회가 느려져도 틱이 밀리지 않게 한 틱의 총 시간이 예산 안인지 측정해 `events`에 경고만 남김. `stop_requested`면 정상 종료, 예외는 `crash` 이벤트(예외 종류+메시지만)로 남기고 비정상 종료 코드. |
 
 ### 입력 없는 시간 질문 — `idle_review.py`
@@ -190,7 +190,7 @@ deskmate/
 | `install_autostart()` / `uninstall_autostart()` / `autostart_status()` | – | `schtasks.exe`로 `DeskMate` 작업 생성·삭제·조회. 윈도우 Python으로 실행해야 경로가 윈도우 형식이 된다. |
 
 ### CLI — `python.exe -m deskmate <명령>`
-`run` (포그라운드 기록) · `supervise` (자동 시작이 쓰는 명령) · `status` (마지막 5행 + **그 틱의 소리 내는 프로그램**, 일시정지·손공부 상태, 오늘 행 수) · `pause` / `resume` · `hand-study on|off` · `stop` · `wipe [--yes]` · `install-autostart` / `uninstall-autostart`
+`run` (포그라운드 기록) · `supervise` (자동 시작이 쓰는 명령) · `status` (마지막 5행 + **그 틱의 소리 내는 프로그램**, 일시정지·공부 모드 상태, 오늘 행 수) · `pause` / `resume` · `hand-study on|off` · `stop` · `wipe [--yes]` · `install-autostart` / `uninstall-autostart`
 
 ---
 
@@ -203,7 +203,7 @@ deskmate/
 | M1 | `models`, `config`, `store`, `privacy` | 6, 7 |
 | M2 | `study`, `presence` | 3, 5 |
 | M3 | `audio`(순수 함수), `recorder.tick` + 절전 공백 채우기 | 1, 2, 3 |
-| M4 | `control` + 일시정지·손공부 + `wipe` + CLI | 5, 8 |
+| M4 | `control` + 일시정지·공부 모드 + `wipe` + CLI | 5, 8 |
 | M5 | `idle_review` + `ask_dialog` | 4 |
 | M6 | `winapi` + `AudioProbe` + `run` 루프, 윈도우 스모크 테스트 | 1, 2, 8 |
 | M7 | `supervisor` + `autostart` | 9 |
@@ -215,7 +215,7 @@ deskmate/
 
 1. **소리 감지는 `pycaw`(+`comtypes`) 사용을 권장.** 윈도우의 "앱별 오디오 세션"(Core Audio WASAPI) COM API가 필요한데, 표준 라이브러리 `ctypes`만으로 쓰려면 COM 인터페이스 정의를 직접 작성해야 해서 길고 깨지기 쉽다. 이 한 가지만 외부 의존성을 허용하고(나머지는 0개), 대안은 순수 ctypes COM 직접 구현(의존성 0, 구현·검증 부담 큼). M0.5 스파이크에서 pycaw가 기대대로 동작하는지 먼저 확인한다.
 2. **"소리를 내고 있다"의 정의:** 세션이 활성이고, 뮤트가 아니며, 그 순간 출력 피크가 임계값(`audio_peak_threshold`, 기본 0.001)을 넘을 때. 일시정지된 영상·무음 탭은 제외. 5초에 한 번 샘플이라 곡 사이 무음에 걸리면 한 틱 누락될 수 있다 (분석 단계에서 앞뒤 틱으로 보정).
-3. **손공부 모드 vs 잠금·절전.** 3번은 잠금·절전을 무조건 "자리 비움", 5번은 "끌 때까지 입력이 없어도 공부"라 충돌한다. **손공부 모드가 이긴다**로 가정 (직접 켠 선언이고, 종이 필기 중 화면이 잠기는 게 흔한 상황). 반대로 하려면 `decide_presence` 우선순위만 바꾸면 된다.
+3. **공부 모드 vs 잠금·절전.** 3번은 잠금·절전을 무조건 "자리 비움", 5번은 "끌 때까지 입력이 없어도 공부"라 충돌한다. **공부 모드가 이긴다**로 가정 (직접 켠 선언이고, 종이 필기 중 화면이 잠기는 게 흔한 상황). 반대로 하려면 `decide_presence` 우선순위만 바꾸면 된다.
 4. **"공부 자료" 판정은 1단계에서 설정 기반**(프로그램·제목 패턴·확장자). 과제 파일 이름 비교는 Canvas가 붙는 2~3단계에서 `known_files` 인자로 추가.
 5. **`wipe` 범위:** 1단계에서는 사용 기록 테이블(`records/audio/events/idle_questions`)과 상태. 단, 일시정지 상태는 유지한다. 이후 과제·계획 같은 파생 데이터가 생기면 범위를 다시 정한다.
 6. **자동 시작은 시작 폴더가 아니라 작업 스케줄러** (실패 시 재시작). 크래시 루프 방지로 감독자에 지수 백오프.

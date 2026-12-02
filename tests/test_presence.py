@@ -1,4 +1,4 @@
-"""요구사항 3, 5 — 자리 비움 / 읽기·손공부 판단."""
+"""요구사항 3, 5 — 자리 비움 / 공부 판단."""
 import pytest
 
 from conftest import T0

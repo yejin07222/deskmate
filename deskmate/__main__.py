@@ -62,7 +62,7 @@ def _status(cfg, store):
     now = SystemClock().now()
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
     print("상태:", "paused" if control.is_paused(store) else "running(일시정지 아님)")
-    print("손공부 모드:", "on" if control.is_hand_study(store) else "off")
+    print("공부 모드:", "on" if control.is_hand_study(store) else "off")
     records = store.records_between(midnight - timedelta(days=1), now)
     print("오늘 행 수:", sum(r.ts >= midnight for r in records))
     last = store.last_record()
@@ -134,7 +134,7 @@ def main(argv=None) -> int:
             print("일시정지" if args.command == "pause" else "다시 기록")
         elif args.command == "hand-study":
             control.set_hand_study(store, args.mode == "on")
-            print("손공부 모드:", args.mode)
+            print("공부 모드:", args.mode)
         elif args.command == "stop":
             control.request_stop(store)
             print("중지를 요청했습니다.")
