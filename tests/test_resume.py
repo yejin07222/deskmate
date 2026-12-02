@@ -123,3 +123,22 @@ def test_accept_opens_only_closed(case):
 
     assert opener.opened == [case.desk.paths["report.docx"]]
     assert case.store.launches()[-1]["source"] == "resume"
+
+
+def test_accept_starts_the_task(case):
+    """51-D: 수락은 "시작"과 같다. 수락 전에는 시작한 일이 아니다."""
+    from deskmate import resume
+    from stage3 import started
+
+    case.work()
+    case.away(11)  # 10분 넘게 비워 시작한 일이 끝난다
+    case.run(1)
+    assert len(case.offers) == 1 and started(case.store) is None
+
+    resume.accept(case.store, case.cfg, case.key, case.clock.now(), (), Opener())
+    assert started(case.store) == case.key
+
+    show(case.probe, win("chrome.exe", "검색 결과 - Chrome"))
+    case.run(1)
+    last = case.store.activity_between(case.clock.now().replace(hour=0), case.clock.now())[-1]
+    assert (last.category, last.todo_key) == ("task", case.key)
