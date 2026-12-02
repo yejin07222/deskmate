@@ -55,3 +55,23 @@ def test_example_config_has_only_fake_words():
         raw = tomllib.load(f)
     assert raw.get("exclude_words") == ["SecretApp", "비밀일기"]
     assert load_config(path).exclude_words == ("SecretApp", "비밀일기")
+
+
+def test_lms_url_loaded(tmp_path):
+    """10-C"""
+    assert _load(tmp_path, 'lms_url = "https://canvas.example.com"\n').lms_url == \
+        "https://canvas.example.com"
+    assert _load(tmp_path, "").lms_url == ""
+
+
+def test_lms_url_must_be_string(tmp_path):
+    from deskmate.config import ConfigError
+
+    with pytest.raises(ConfigError, match="설정 값이 잘못됨: lms_url"):
+        _load(tmp_path, "lms_url = 1\n")
+
+
+def test_example_config_has_fake_lms_url():
+    from deskmate.config import load_config
+
+    assert load_config(ROOT / "config.example.toml").lms_url == "https://canvas.example.com"

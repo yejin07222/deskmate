@@ -3,6 +3,7 @@
 deskmate import 는 함수 안에서 한다. 구현 전에도 테스트가 모두 수집되고 하나씩 실패한다.
 """
 import dataclasses
+import socket
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -114,3 +115,14 @@ def recorder(cfg, store, probe, clock):
     from deskmate.recorder import Recorder
 
     return Recorder(cfg, store, probe, clock)
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    """테스트에서 실제 네트워크 연결을 시도하면 실패한다."""
+    def refuse(*args, **kwargs):
+        raise AssertionError("테스트에서 네트워크 연결 시도")
+
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setattr(socket.socket, "connect_ex", refuse)
+    monkeypatch.setattr(socket, "getaddrinfo", refuse)

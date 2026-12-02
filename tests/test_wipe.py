@@ -12,6 +12,8 @@ from contextlib import closing
 from pathlib import Path
 
 from conftest import ROOT, T0, db_bytes
+from lms_fakes import (copy_project, insert, query, run_cli, seed_assignment,
+                       seed_course)
 
 TABLES = ("records", "audio", "events", "idle_questions")
 
@@ -58,3 +60,60 @@ def test_wipe_command_removes_everything(tmp_path):
     with closing(sqlite3.connect(db)) as con:
         counts = {t: con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in TABLES}
     assert counts == dict.fromkeys(TABLES, 0)
+
+
+def _seed_todos(data_dir):
+    """직접 넣은 일, 완료 표시, LMS 내용과 사용 기록 한 줄."""
+    from deskmate.models import Record
+    from deskmate.store import Store
+
+    store = Store.open(data_dir)
+    store.insert_records([Record(ts=T0, app="notepad.exe", title="x",
+                                 presence="active", reason="input")])
+    store.set_state("paused", "1")
+    store.close()
+    seed_course(data_dir, name="지울과목-AAA")
+    seed_assignment(data_dir, 11, name="지울과제-BBB")
+    insert(data_dir, "announcements", id=31, course_id=1, title="지울공지-CCC",
+           message="지울본문-DDD", posted_at=T0.isoformat())
+    insert(data_dir, "tasks", kind="task", title="지울할일-EEE", due_at=None, course=None)
+    insert(data_dir, "todo_done", key="my:1", done=1, changed_ts=T0.isoformat())
+    insert(data_dir, "lms_state", key="synced", value=T0.isoformat())
+
+
+KEPT = ("courses", "assignments", "announcements", "tasks", "todo_done", "lms_state")
+SECRETS = ("지울과목-AAA", "지울과제-BBB", "지울공지-CCC", "지울본문-DDD", "지울할일-EEE")
+
+
+def _count(data_dir, table):
+    return query(data_dir, f"SELECT COUNT(*) FROM {table}")[0][0]
+
+
+def test_wipe_keeps_todos_and_lms(tmp_path):
+    """W-A"""
+    project = copy_project(tmp_path)
+    data_dir = project / "data"
+    _seed_todos(data_dir)
+
+    result = run_cli(project, "wipe", "--yes")
+    assert result.returncode == 0, result.stderr
+
+    assert _count(data_dir, "records") == 0
+    assert {t: _count(data_dir, t) for t in KEPT} == dict.fromkeys(KEPT, 1)
+
+
+def test_wipe_all_removes_everything_but_pause(tmp_path):
+    """W-B"""
+    project = copy_project(tmp_path)
+    data_dir = project / "data"
+    _seed_todos(data_dir)
+
+    result = run_cli(project, "wipe", "--all", "--yes")
+    assert result.returncode == 0, result.stderr
+
+    raw = db_bytes(data_dir)
+    for secret in SECRETS:
+        assert secret.encode() not in raw, secret
+    tables = KEPT + TABLES
+    assert {t: _count(data_dir, t) for t in tables} == dict.fromkeys(tables, 0)
+    assert query(data_dir, "SELECT key, value FROM state") == [("paused", "1")]
