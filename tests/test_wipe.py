@@ -117,3 +117,26 @@ def test_wipe_all_removes_everything_but_pause(tmp_path):
     tables = KEPT + TABLES
     assert {t: _count(data_dir, t) for t in tables} == dict.fromkeys(tables, 0)
     assert query(data_dir, "SELECT key, value FROM state") == [("paused", "1")]
+
+
+# 3단계 — 20-D
+STAGE3_TABLES = ("activity", "task_files", "window_spans", "files", "launches",
+                 "launch_items", "resume_offers")
+
+
+def test_wipe_removes_stage3_tables(tmp_path):
+    """새 기록 테이블은 사용 기록이다: --all 없이도 지운다."""
+    project = copy_project(tmp_path)
+    data_dir = project / "data"
+    _seed_todos(data_dir)
+    for table in STAGE3_TABLES:
+        columns = query(data_dir, f"PRAGMA table_info({table})")
+        assert columns, f"테이블 없음: {table}"
+        # 형식에 상관없이 들어가는 값. 자동 증가 id 는 정수를 받는다.
+        insert(data_dir, table, **{f'"{c[1]}"': 1 if c[5] else "지울값-STAGE3" for c in columns})
+
+    result = run_cli(project, "wipe", "--yes")
+    assert result.returncode == 0, result.stderr
+
+    assert {t: _count(data_dir, t) for t in STAGE3_TABLES} == dict.fromkeys(STAGE3_TABLES, 0)
+    assert "지울값-STAGE3".encode() not in db_bytes(data_dir)

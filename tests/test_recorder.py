@@ -140,3 +140,22 @@ def test_excluded_word_wins_over_presence(data_dir, store, probe, clock,
     rows = all_records(store)
     assert len(rows) == 1
     _assert_excluded(rows[0])
+
+
+# 3단계 — 16-B
+def test_activity_saved_for_every_tick(recorder, store, probe, clock):
+    run_ticks(recorder, clock, 3)
+    probe.idle = 600.0
+    run_ticks(recorder, clock, 2)
+
+    rows = store.activity_between(T0, clock.now())
+    assert [r.ts for r in rows] == [r.ts for r in all_records(store)]
+    assert [r.category for r in rows] == ["rest"] * 3 + ["away"] * 2
+    assert [r.rule for r in rows] == [8] * 3 + [2] * 2
+
+
+def test_excluded_tick_is_not_classified(data_dir, store, probe, clock):
+    recorder = _word_recorder(data_dir, store, probe, clock)
+    probe.title = "SecretApp"
+    recorder.tick()
+    assert all(r.category is None for r in store.activity_between(T0, T0))

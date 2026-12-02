@@ -1,0 +1,125 @@
+"""요구사항 51 — 이어하기. 알림은 notify(todo_key, 문구) 콜백.
+
+resume.accept(store, cfg, key, now, open_windows, opener)
+"""
+import pytest
+
+from conftest import run_ticks
+from stage3 import Desk, Opener, add_todo, audio, show, start, win
+
+MINUTE = 12  # 틱 수
+
+
+@pytest.fixture
+def desk(tmp_path):
+    return Desk(tmp_path / "desk")
+
+
+class Case:
+    def __init__(self, desk, cfg, store, probe, clock):
+        self.desk, self.cfg, self.store = desk, cfg, store
+        self.probe, self.clock = probe, clock
+        self.offers = []
+        self.recorder = desk.recorder(cfg, store, probe, clock,
+                                      notify=lambda *args: self.offers.append(args))
+        self.key = add_todo(store)
+
+    def run(self, minutes):
+        run_ticks(self.recorder, self.clock, int(minutes * MINUTE))
+
+    def work(self, minutes=6):
+        start(self.store, self.key, self.clock)
+        self.probe.audio = audio("spotify.exe")
+        show(self.probe, self.desk.report, self.desk.music)
+        self.run(minutes)
+        self.probe.audio = ()
+
+    def away(self, minutes=6, *left_open):
+        show(self.probe, self.desk.blank, *left_open)
+        self.probe.idle = 600.0
+        self.run(minutes)
+        self.probe.idle = 0.0
+
+
+@pytest.fixture
+def case(desk, cfg, store, probe, clock):
+    return Case(desk, cfg, store, probe, clock)
+
+
+def test_offers_once_after_away(case):
+    """51-A"""
+    case.work()
+    case.away()
+    assert case.offers == []  # 돌아오기 전에는 묻지 않는다
+    case.run(3)
+
+    ((key, message),) = case.offers
+    assert key == case.key
+    assert message == "아까 하던 가짜 보고서 작성 이어서 할까요?"
+
+
+def test_after_rest_waits_for_same_task(case):
+    """51-A: 휴식 뒤에는 같은 할 일이 앞에 와야 "돌아옴"."""
+    case.work()
+    show(case.probe, win("chrome.exe", "Netflix - Chrome"))
+    case.run(6)
+    assert case.offers == []
+    show(case.probe, win("winword.exe", "가짜 보고서 작성 - Word"))
+    case.run(1)
+    assert len(case.offers) == 1
+
+
+@pytest.mark.parametrize("work, away", [(6, 4), (4, 6)])
+def test_too_short(case, work, away):
+    """51-A"""
+    case.work(work)
+    case.away(away)
+    case.run(1)
+    assert case.offers == []
+
+
+def test_nothing_closed(case):
+    """51-A"""
+    case.work()
+    case.away(6, case.desk.report, case.desk.music)
+    case.run(1)
+    assert case.offers == []
+
+
+def test_done_todo(case):
+    """51-A"""
+    from deskmate import todos
+
+    case.work()
+    case.away(3)
+    todos.set_done(case.store, case.key, True, case.clock.now())
+    case.away(3)
+    case.run(1)
+    assert case.offers == []
+
+
+def test_paused(case):
+    """51-A"""
+    from deskmate import control
+
+    case.work()
+    control.set_paused(case.store, True, case.clock.now())
+    case.away()
+    case.run(1)
+    assert case.offers == []
+
+
+def test_accept_opens_only_closed(case):
+    """51-B"""
+    from deskmate import resume
+
+    case.work()
+    case.away(6, case.desk.music)
+    case.run(1)
+    opener = Opener()
+    assert len(case.offers) == 1 and opener.opened == []
+
+    resume.accept(case.store, case.cfg, case.key, case.clock.now(), (case.desk.music,), opener)
+
+    assert opener.opened == [case.desk.paths["report.docx"]]
+    assert case.store.launches()[-1]["source"] == "resume"

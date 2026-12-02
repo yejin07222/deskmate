@@ -75,3 +75,27 @@ def test_example_config_has_fake_lms_url():
     from deskmate.config import load_config
 
     assert load_config(ROOT / "config.example.toml").lms_url == "https://canvas.example.com"
+
+
+# 3단계 — 16-J
+REST_WORDS = ("넷플릭스", "netflix", "LeagueClient.exe", "League of Legends.exe")
+
+
+def test_rest_words_default_and_override(tmp_path):
+    assert _load(tmp_path, "").rest_words == REST_WORDS
+    assert _load(tmp_path, 'rest_words = ["가짜게임"]\n').rest_words == ("가짜게임",)
+    assert _load(tmp_path, "").web_port == 8765
+
+
+@pytest.mark.parametrize("value", ['"netflix"', "1", '["netflix", 1]'])
+def test_rest_words_must_be_string_list(tmp_path, value):
+    from deskmate.config import ConfigError
+
+    with pytest.raises(ConfigError, match="설정 값이 잘못됨: rest_words"):
+        _load(tmp_path, f"rest_words = {value}\n")
+
+
+def test_example_config_rest_words_are_default():
+    with open(ROOT / "config.example.toml", "rb") as f:
+        raw = tomllib.load(f)
+    assert tuple(raw.get("rest_words", ())) == REST_WORDS

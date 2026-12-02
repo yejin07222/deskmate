@@ -90,3 +90,22 @@ def test_answer_does_not_change_excluded_row(data_dir, store, probe, clock, answ
     assert after[1] == before[1]
     assert (after[1].presence, after[1].reason) == ("excluded", "excluded")
     assert {after[0].reason, after[2].reason} == {"user_confirmed"}
+
+
+# 3단계 — 16-B
+@pytest.mark.parametrize("answer, category", [(True, "study"), (False, "away")])
+def test_answer_also_changes_activity(cfg, store, probe, clock, answer, category):
+    from datetime import timedelta
+
+    from conftest import T0
+    from deskmate.idle_review import review_return
+    from deskmate.models import IdleSpan
+    from deskmate.recorder import Recorder
+
+    probe.idle = 600.0
+    run_ticks(Recorder(cfg, store, probe, clock), clock, 5)
+    end = T0 + timedelta(seconds=20)
+
+    review_return(store, IdleSpan(T0, end), answer)
+
+    assert [r.category for r in store.activity_between(T0, end)] == [category] * 5

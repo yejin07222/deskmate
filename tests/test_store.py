@@ -87,3 +87,28 @@ def test_excluded_word_tick_not_on_disk(data_dir, probe, clock):
         assert marker.encode() not in raw, marker
     assert b"secretapp" not in raw.lower()
     assert "비밀일기".encode() not in raw
+
+
+# 3단계 — 20-C
+def test_excluded_window_text_never_reaches_db(data_dir, store, probe, clock):
+    from conftest import T0, db_bytes, make_config
+    from deskmate.recorder import Recorder
+    from stage3 import add_todo, show, start, win
+
+    cfg = make_config(data_dir, exclude_apps=("KakaoTalk.exe",), exclude_words=("SecretApp",))
+    recent = [(r"C:\SecretApp\plain.docx", T0), (r"C:\ok\visible.docx", T0)]
+    recorder = Recorder(cfg, store, probe, clock, recent=lambda: recent)
+    start(store, add_todo(store), clock)
+    chat = win("kakaotalk.exe", "chatsecret-QQQ.docx")
+    show(probe, win("winword.exe", "visible.docx - Word"),
+         chat, win("notepad.exe", "SecretApp hidden-ZZZ.txt"),
+         win("winword.exe", "plain.docx - Word"))
+    recorder.tick()
+    clock.advance(5)
+    show(probe, chat, win("winword.exe", "visible.docx - Word"))
+    recorder.tick()
+
+    raw = db_bytes(data_dir)
+    assert b"visible.docx" in raw  # 걸리지 않은 창은 남고 틱도 버리지 않는다
+    for secret in (b"chatsecret-QQQ", b"hidden-ZZZ", b"SecretApp"):
+        assert secret not in raw, secret
