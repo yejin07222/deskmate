@@ -5,7 +5,7 @@
   edit(store, key, title=None, due=None, clear_due=False)
   delete(store, key)
   set_done(store, key, done, now)
-  list_todos(store, include_done=False) -> key, title, due, done, submitted, online
+  list_todos(store, include_done=False, now=None) -> key, title, due, done, submitted, online
   거부는 TodoError.
 """
 from datetime import timedelta
@@ -19,7 +19,7 @@ from lms_fakes import seed_assignment, seed_course
 def _all(store, include_done=True):
     from deskmate.todos import list_todos
 
-    return {i.key: i for i in list_todos(store, include_done=include_done)}
+    return {i.key: i for i in list_todos(store, include_done=include_done, now=T0)}
 
 
 @pytest.fixture
@@ -92,7 +92,7 @@ def test_one_list_sorted_by_due_and_none_last(seeded, store):
     seed_assignment(seeded, 12, due_at=None)
     early = todos.add(store, "이른 일", due="2026-12-05")
 
-    keys = [i.key for i in todos.list_todos(store)]
+    keys = [i.key for i in todos.list_todos(store, now=T0)]
     assert keys[:3] == [early, "lms:11", late]
     assert set(keys[3:]) == {nodue, "lms:12"}
     assert _all(store)["lms:12"].due is None
@@ -166,3 +166,18 @@ def test_gone_hidden(seeded, store):
     """13-G"""
     seed_assignment(seeded, 11, gone=1)
     assert _all(store) == {}
+
+
+def test_long_overdue_hidden_unless_all(seeded, store):
+    """13-H: 마감이 7일 넘게 지난 미완료 항목은 기본 목록에서 숨는다."""
+    from deskmate import todos
+
+    week = T0 - timedelta(days=7)
+    seed_assignment(seeded, 11, due_at=(week - timedelta(seconds=1)).isoformat())
+    seed_assignment(seeded, 12, due_at=week.isoformat())
+    seed_assignment(seeded, 13, due_at=None)
+    old = todos.add(store, "오래된 일", due="2026-11-01")
+    event = todos.add(store, "지난 약속", due="2026-11-01", kind="event")
+
+    assert set(_all(store, include_done=False)) == {"lms:12", "lms:13"}
+    assert set(_all(store)) == {"lms:11", "lms:12", "lms:13", old, event}

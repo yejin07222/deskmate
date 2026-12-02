@@ -278,3 +278,43 @@ def test_sync_command_without_settings_names_the_key(tmp_path):
     assert result.returncode != 0
     assert "CANVAS_TOKEN" in result.stdout + result.stderr
     assert "Traceback" not in result.stderr
+
+
+PAST, FUTURE = "2025-12-20T14:59:00Z", "2027-06-20T14:59:00Z"
+
+
+@pytest.mark.parametrize("dates, active", [
+    ({}, 1),
+    ({"end_at": None, "term": {"end_at": None}}, 1),
+    ({"end_at": PAST}, 0),
+    ({"term": {"end_at": PAST}}, 0),
+    ({"end_at": FUTURE}, 1),
+    ({"term": {"end_at": FUTURE}}, 1),
+    # 과목 종료일이 있으면 학기 종료일보다 우선한다.
+    ({"end_at": FUTURE, "term": {"end_at": PAST}}, 1),
+    ({"end_at": PAST, "term": {"end_at": FUTURE}}, 0),
+])
+def test_ended_course_is_inactive(data_dir, store, dates, active):
+    """10-J"""
+    fake = FakeCanvas()
+    fake.courses = [{"id": 1, "name": "가짜과목A", **dates}]
+    assert list(_sync(fake, store)) == []
+
+    assert query(data_dir, "SELECT id, active FROM courses") == [(1, active)]
+    # 끝난 과목은 과제와 공지를 조회하지 않는다.
+    assert len(fake.requests) == (3 if active else 1)
+
+
+def test_course_ending_later_hides_saved_items(data_dir, store):
+    """10-J: 저장해 둔 과목이 끝나면 지우지 않고 숨긴다."""
+    from deskmate.todos import list_todos
+
+    fake = FakeCanvas()
+    fake.courses = [{"id": 1, "name": "가짜과목A", "end_at": "2026-12-02T02:00:00Z"}]  # 11:00 KST
+    _sync(fake, store)
+    assert [i.key for i in list_todos(store, include_done=True)] == ["lms:11"]
+
+    _sync(fake, store, T0 + timedelta(hours=2))
+    assert query(data_dir, "SELECT active FROM courses") == [(0,)]
+    assert list_todos(store, include_done=True) == []
+    assert _row(data_dir, 11, "gone") == (0,)

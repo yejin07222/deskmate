@@ -50,6 +50,7 @@ def test_request_paths_and_parameters():
         "/api/v1/courses", "/api/v1/courses/1/assignments", "/api/v1/announcements"]
     courses, assignments, announcements = (parse_qs(u.query) for u in urls)
     assert courses["enrollment_state"] == ["active"]
+    assert courses["include[]"] == ["term"]
     assert assignments["include[]"] == ["submission"]
     assert announcements["context_codes[]"] == ["course_1", "course_2"]
     assert announcements["start_date"][0].startswith("2026-06-")
