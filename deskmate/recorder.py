@@ -7,6 +7,8 @@ from . import control, idle_review, session
 from .models import ACTIVE, AWAY, EXCLUDED, KST, READING, AudioSource, Record
 from .presence import decide_presence
 from .privacy import has_excluded_word, redact_title
+from .recent_files import Resolver
+from .windows import visible_windows, window_file
 
 CRASH_EXIT_CODE = 1
 
@@ -17,7 +19,7 @@ class SystemClock:
 
 
 class Recorder:
-    def __init__(self, cfg, store, probe, clock, ask=None):
+    def __init__(self, cfg, store, probe, clock, ask=None, recent=None):
         self.cfg = cfg
         self.store = store
         self.probe = probe
@@ -25,6 +27,8 @@ class Recorder:
         self.ask = ask
         self._last_ts = None  # 이번 실행에서 마지막으로 기록한 시각
         self._asking = set()
+        self._files = Resolver(cfg.search_folders, recent)
+        self._logged = set()
 
     def tick(self) -> Record | None:
         if control.is_paused(self.store):
@@ -40,7 +44,7 @@ class Recorder:
             record = Record(sample.ts, "", None, EXCLUDED, EXCLUDED)
             self.store.insert_records([record])
             self._last_ts = sample.ts
-            session.process(self.store, self.cfg, filled + [record])
+            self._interpret(filled + [record])
             return record
 
         exclude = self.cfg.exclude_apps
@@ -56,11 +60,43 @@ class Recorder:
                         for a in sample.audio))
         self.store.insert_records([record])
         self._last_ts = sample.ts
-        session.process(self.store, self.cfg, filled + [record])
+        self._refresh_recent()
+        self._interpret(filled + [record])
+        self._track(sample)
 
         if self.ask is not None and presence == ACTIVE:
             self._review_idle(sample.ts)
         return record
+
+    def _refresh_recent(self):
+        try:
+            self._files.refresh()
+        except Exception as e:  # 최근 파일을 못 읽어도 기록은 계속한다
+            self._files.entries = []
+            self._log_once("recent_error", e)
+
+    def _log_once(self, kind, error):
+        if kind not in self._logged:
+            self._logged.add(kind)
+            self._log(kind, type(error).__name__)
+
+    def _interpret(self, records):
+        def name_of(app, title):
+            name = window_file(app, title, self._files.entries)
+            return None if has_excluded_word(name, self.cfg.exclude_words) else name
+
+        return session.process(self.store, self.cfg, records, name_of)
+
+    def _track(self, sample):
+        """열린 창과 파일 경로를 남긴다. 일시정지·제외 틱에는 부르지 않는다."""
+        windows = visible_windows(sample.windows, self.cfg, self._files.entries)
+        self.store.track_windows(windows, sample.ts, 3 * self.cfg.interval_sec)
+        for _, name in windows:
+            if name:
+                path = self._files.path_of(name)
+                if path and not has_excluded_word(path, self.cfg.exclude_words):
+                    self.store.save_file(name, path, sample.ts)
+        return windows
 
     def _is_excluded(self, sample):
         texts = [sample.app, sample.title]
@@ -106,7 +142,9 @@ class Recorder:
 
     def _log(self, kind, error):
         try:
-            self.store.add_event(self.clock.now(), kind, f"{type(error).__name__}: {error}")
+            # 문자열이면 그대로 남긴다 (경로나 제목이 섞일 수 있는 오류는 종류만).
+            detail = error if isinstance(error, str) else f"{type(error).__name__}: {error}"
+            self.store.add_event(self.clock.now(), kind, detail)
         except Exception:
             pass  # DB 자체가 고장이면 남길 곳이 없다
 

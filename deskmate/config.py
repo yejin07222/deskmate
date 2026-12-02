@@ -1,7 +1,7 @@
 """설정 파일(config.toml) 읽기."""
 import dataclasses
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -31,6 +31,8 @@ class Config:
     web_port: int = 8765
     rest_words: tuple[str, ...] = (
         "넷플릭스", "netflix", "LeagueClient.exe", "League of Legends.exe")
+    search_folders: tuple[str, ...] = field(default_factory=lambda: tuple(
+        str(Path.home() / name) for name in ("Documents", "Downloads", "Desktop")))
 
 
 def _convert(key, value, default):

@@ -1,6 +1,11 @@
 """창 제목에서 파일 이름을 찾고 창을 "항목"으로 바꾼다."""
 import re
 
+from .privacy import has_excluded_word, redact_title
+
+# 탭 제목이 파일 이름과 우연히 같을 수 있는 프로그램
+_NOT_DOCUMENT_APPS = {"chrome.exe", "msedge.exe", "whale.exe", "firefox.exe", "explorer.exe"}
+
 DOCUMENT_EXTENSIONS = (
     "pdf doc docx ppt pptx xls xlsx csv hwp hwpx txt md rtf odt ods odp "
     "png jpg jpeg gif bmp webp svg heic mp4 mkv avi mov wmv webm").split()
@@ -26,3 +31,38 @@ def file_name(title: str | None) -> str | None:
         if match:
             return re.split(r"[\\/]", match[1])[-1].casefold()
     return None
+
+
+def window_file(app: str, title: str | None, recent=()) -> str | None:
+    """창이 보여 주는 파일 이름. 확장자를 숨긴 제목("report - Word")은 최근 파일과 맞춘다."""
+    name = file_name(title)
+    if name or app.lower() in _NOT_DOCUMENT_APPS:
+        return name
+    parts = segments(title)
+    if len(parts) < 2 or not parts[0]:
+        return None
+    stem = parts[0].casefold()
+    for path, _ in recent:
+        base = re.split(r"[\\/]", path)[-1]
+        if base.rpartition(".")[0].casefold() == stem:
+            return base.casefold()
+    return None
+
+
+def item_of(app: str, file: str | None) -> tuple[str, str]:
+    return ("file", file) if file else ("program", app.lower())
+
+
+def visible_windows(windows, cfg, recent=()) -> list[tuple]:
+    """저장해도 되는 (Window, 파일 이름). 제외 단어 창은 버리고 제외 앱은 제목을 지운다."""
+    result = []
+    for window in windows:
+        if any(has_excluded_word(text, cfg.exclude_words)
+               for text in (window.app, window.title, window.exe_path)):
+            continue
+        title = redact_title(window.app, window.title, cfg.exclude_apps)
+        name = window_file(window.app, title, recent) if title else None
+        if has_excluded_word(name, cfg.exclude_words):
+            name = None
+        result.append((type(window)(window.app, window.exe_path, title), name))
+    return result

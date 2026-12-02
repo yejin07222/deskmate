@@ -32,3 +32,7 @@ rest_words = ["넷플릭스", "netflix", "LeagueClient.exe", "League of Legends.
 
 # "시작" 버튼이 있는 로컬 페이지의 포트
 web_port = 8765
+
+
+# 최근 파일에 없는 파일을 이름으로 찾을 폴더. 적지 않으면 문서, 다운로드, 바탕 화면. [] 는 찾지 않음.
+# search_folders = ["C:/Users/me/Documents"]

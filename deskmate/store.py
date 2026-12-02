@@ -2,7 +2,7 @@
 import contextlib
 import sqlite3
 import threading
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from .models import KST, Activity, AudioSource, Event, Record
@@ -24,6 +24,10 @@ CREATE TABLE IF NOT EXISTS activity(
 CREATE TABLE IF NOT EXISTS task_files(
     todo_key TEXT NOT NULL, name TEXT NOT NULL, linked_ts TEXT NOT NULL,
     PRIMARY KEY(todo_key, name));
+CREATE TABLE IF NOT EXISTS window_spans(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, app TEXT NOT NULL, exe_path TEXT, title TEXT,
+    file_name TEXT, first_ts TEXT NOT NULL, last_ts TEXT NOT NULL, closed INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS files(name TEXT PRIMARY KEY, path TEXT NOT NULL, seen_ts TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS courses(
     id INTEGER PRIMARY KEY, name TEXT NOT NULL, active INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS assignments(
@@ -40,7 +44,8 @@ CREATE TABLE IF NOT EXISTS todo_done(
     key TEXT PRIMARY KEY, done INTEGER NOT NULL, changed_ts TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS lms_state(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
-TABLES = ("records", "audio", "events", "state", "idle_questions", "activity", "task_files")
+TABLES = ("records", "audio", "events", "state", "idle_questions", "activity", "task_files",
+          "window_spans", "files")
 # 할 일과 LMS 내용. 기본 wipe 는 남기고 wipe --all 만 지운다.
 TODO_TABLES = ("courses", "assignments", "announcements", "tasks", "todo_done", "lms_state")
 
@@ -116,6 +121,86 @@ class Store:
         for row in self._rows("SELECT name, todo_key FROM task_files"):
             links.setdefault(row["name"], set()).add(row["todo_key"])
         return links
+
+    def track_windows(self, windows, now, max_gap_sec):
+        """windows: (Window, 파일 이름). 안 보이게 된 창은 closed=1.
+
+        마지막으로 본 지 오래된 구간은 일시정지 등이므로 닫힘으로도 이어짐으로도 보지 않는다.
+        """
+        ts = to_text(now)
+        recent = to_text(now - timedelta(seconds=max_gap_sec))
+        with self._lock, self._db:
+            open_spans = {
+                (app, name): number for number, app, name in self._db.execute(
+                    "SELECT id, app, file_name FROM window_spans "
+                    "WHERE closed = 0 AND last_ts >= ?", (recent,))}
+            seen = set()
+            for window, name in windows:
+                key = (window.app.lower(), name)
+                if key in seen:
+                    continue
+                seen.add(key)
+                if key in open_spans:
+                    self._db.execute(
+                        "UPDATE window_spans SET last_ts = ?, title = ?, exe_path = ? "
+                        "WHERE id = ?", (ts, window.title, window.exe_path, open_spans[key]))
+                else:
+                    self._db.execute(
+                        "INSERT INTO window_spans (app, exe_path, title, file_name, first_ts, "
+                        "last_ts, closed) VALUES (?, ?, ?, ?, ?, ?, 0)",
+                        (key[0], window.exe_path, window.title, name, ts, ts))
+            self._db.executemany(
+                "UPDATE window_spans SET closed = 1 WHERE id = ?",
+                [(number,) for key, number in open_spans.items() if key not in seen])
+
+    def spans_between(self, start, end) -> list[dict]:
+        """start~end 에 한 번이라도 열려 있던 창 구간."""
+        return self._rows(
+            "SELECT * FROM window_spans WHERE first_ts <= ? AND last_ts >= ? ORDER BY first_ts, id",
+            (to_text(end), to_text(start)))
+
+    def save_file(self, name, path, now):
+        with self._lock, self._db:
+            row = self._db.execute("SELECT path FROM files WHERE name = ?", (name,)).fetchone()
+            if row is None or row[0] != path:
+                self._db.execute("INSERT OR REPLACE INTO files VALUES (?, ?, ?)",
+                                 (name, path, to_text(now)))
+
+    def file_paths(self) -> dict[str, str]:
+        return {r["name"]: r["path"] for r in self._rows("SELECT name, path FROM files")}
+
+    def exe_path(self, app) -> str | None:
+        rows = self._rows(
+            "SELECT exe_path FROM window_spans WHERE app = ? AND exe_path IS NOT NULL "
+            "AND exe_path != '' ORDER BY last_ts DESC LIMIT 1", (app.lower(),))
+        return rows[0]["exe_path"] if rows else None
+
+    def task_file_names(self, key) -> list[str]:
+        """연결된 파일과, 그 과제로 분류된 틱에 맨 앞에 온 파일."""
+        return [r["name"] for r in self._rows(
+            "SELECT name FROM task_files WHERE todo_key = ? UNION "
+            "SELECT file FROM activity WHERE todo_key = ? AND file IS NOT NULL ORDER BY 1",
+            (key, key))]
+
+    def task_sound_ticks(self, key) -> tuple[int, dict[str, int]]:
+        """(그 과제 틱 수, {프로그램: 그중 소리 낸 틱 수})."""
+        total = self._rows("SELECT COUNT(*) AS n FROM activity WHERE todo_key = ?", (key,))[0]["n"]
+        rows = self._rows(
+            "SELECT au.app AS app, COUNT(*) AS n FROM audio au "
+            "JOIN activity ac ON ac.ts = au.ts WHERE ac.todo_key = ? GROUP BY au.app", (key,))
+        return total, {r["app"].lower(): r["n"] for r in rows}
+
+    def task_ticks(self, key, until) -> list[str]:
+        return [r["ts"] for r in self._rows(
+            "SELECT ts FROM activity WHERE todo_key = ? AND ts <= ? ORDER BY ts",
+            (key, to_text(until)))]
+
+    def assignment_url(self, key) -> str | None:
+        source, _, number = key.partition(":")
+        if source != "lms":
+            return None
+        rows = self._rows("SELECT url FROM assignments WHERE id = ?", (int(number),))
+        return rows[0]["url"] if rows else None
 
     def insert_records(self, records) -> int:
         inserted = 0
