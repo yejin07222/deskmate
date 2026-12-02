@@ -164,3 +164,45 @@ def test_clean_url(raw, cleaned):
     from deskmate import history
 
     assert history.clean_url(raw) == cleaned
+
+
+# 개인정보
+def test_excluded_word_only_in_page_title_is_not_stored(tmp_path, data_dir, store, probe, clock):
+    """22-F: 재생 제목과 주소는 깨끗하고 기록의 페이지 제목("제목 - YouTube")만 걸린다."""
+    from conftest import db_bytes, make_config
+    from deskmate.models import AudioSource, MediaSession
+    from stage3 import show, win
+
+    web = Web(tmp_path / "web", make_config(data_dir, exclude_words=("YouTube",)),
+              store, probe, clock)
+    web.visit(url("MARK-XYZZY"), "가짜 곡 - YouTube")
+    web.start()
+    probe.audio = (AudioSource("whale.exe", "창 제목 - Whale"),)
+    probe.media = (MediaSession("whale.exe", "가짜 곡"),)
+    show(probe, win("winword.exe", "report.docx - Word"))
+    web.run(1)
+    assert len(store.web_tabs()) == 1
+    web.resolve()
+
+    assert store.web_tabs() == []
+    raw = db_bytes(data_dir)
+    assert b"MARK-XYZZY" not in raw
+    assert b"youtube" not in raw.lower()
+
+
+def test_leftover_copies_are_removed_when_recorder_starts(web, temp_root):
+    """22-C: 강제 종료로 남은 복사본은 기록기 시작 때 지운다. 다른 폴더는 둔다."""
+    import threading
+
+    left = temp_root / "deskmate-history-abc123"
+    left.mkdir()
+    (left / "History").write_bytes(b"fake")
+    (left / "History-wal").write_bytes(b"fake")
+    other = temp_root / "other-folder"
+    other.mkdir()
+    stop = threading.Event()
+    stop.set()
+
+    assert web.recorder.run(stop) == 0
+    assert not left.exists()
+    assert other.exists()
