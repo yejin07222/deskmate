@@ -155,3 +155,13 @@ def test_example_config_stage5():
     assert raw.get("work_hours") == ["19:00-23:00"]
     assert "class_times" in raw
     assert [raw.get(f"alerts_per_hour_{n}") for n in ("quiet", "normal", "strict")] == [1, 3, 6]
+
+
+# 6단계 — 19-상한
+def test_stage6_limits(tmp_path):
+    from deskmate.config import load_config
+
+    default = load_config(None)
+    assert (default.llm_daily_limit, default.ask_daily_limit) == (100, 5)
+    cfg = _load(tmp_path, "llm_daily_limit = 7\nask_daily_limit = 2\n")
+    assert (cfg.llm_daily_limit, cfg.ask_daily_limit) == (7, 2)

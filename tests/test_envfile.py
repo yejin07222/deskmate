@@ -42,3 +42,16 @@ def test_environment_variable_is_ignored(tmp_path, monkeypatch):
     monkeypatch.setenv("CANVAS_TOKEN", TOKEN)
     with pytest.raises(ConfigError):
         load_token(tmp_path / ".env")
+
+
+# 6단계 — 19-대체
+def test_load_other_key(tmp_path):
+    from deskmate.config import ConfigError
+    from deskmate.envfile import load_token
+
+    path = _env(tmp_path, f"CANVAS_TOKEN={TOKEN}\nANTHROPIC_API_KEY=FAKE-KEY\n".encode())
+    assert load_token(path, "ANTHROPIC_API_KEY") == "FAKE-KEY"
+    assert load_token(path) == TOKEN
+    with pytest.raises(ConfigError, match="ANTHROPIC_API_KEY") as error:
+        load_token(_env(tmp_path, f"CANVAS_TOKEN={TOKEN}\n".encode()), "ANTHROPIC_API_KEY")
+    assert TOKEN not in str(error.value)

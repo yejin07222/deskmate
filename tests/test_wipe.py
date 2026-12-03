@@ -182,3 +182,25 @@ def test_wipe_stage5(tmp_path, flags):
     assert _count(data_dir, "settings") == (0 if flags else 1)
     if flags:
         assert "지울값-STAGE5".encode() not in db_bytes(data_dir)
+
+
+# 6단계 — W
+STAGE6_TABLES = ("judgments", "companions", "llm_calls", "title_answers", "title_cache",
+                 "reviews")
+
+
+@pytest.mark.parametrize("flags", [(), ("--all",)])
+def test_wipe_stage6(tmp_path, flags):
+    project = copy_project(tmp_path)
+    data_dir = project / "data"
+    _seed_todos(data_dir)
+    for table in STAGE6_TABLES:
+        columns = query(data_dir, f"PRAGMA table_info({table})")
+        assert columns, f"테이블 없음: {table}"
+        insert(data_dir, table, **{f'"{c[1]}"': 1 if c[5] else "지울값-STAGE6" for c in columns})
+
+    result = run_cli(project, "wipe", *flags, "--yes")
+    assert result.returncode == 0, result.stderr
+
+    assert {t: _count(data_dir, t) for t in STAGE6_TABLES} == dict.fromkeys(STAGE6_TABLES, 0)
+    assert "지울값-STAGE6".encode() not in db_bytes(data_dir)
