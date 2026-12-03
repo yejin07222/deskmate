@@ -22,6 +22,7 @@ MAX_AGE = timedelta(hours=24)
 
 _SECRET_NAMES = ("token", "access_token", "code", "key", "sig", "signature", "auth",
                  "session", "sid", "password", "state", "ticket")
+_OWN_HOSTS = ("127.0.0.1", "localhost")  # DeskMate 페이지
 _YOUTUBE = ("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com")
 _SUFFIX = re.compile(r" - (?:Whale|Google Chrome)$")
 _COUNT = re.compile(r"^\(\d+\+?\)\s*")
@@ -120,7 +121,7 @@ def _excluded(texts, words) -> bool:
 
 
 def resolve(store, cfg, now):
-    """주소 없는 web_tabs 행에 주소를 채운다. 제외 단어가 걸리면 행을 지운다."""
+    """주소 없는 web_tabs 행에 주소를 채운다. 제외 단어나 DeskMate 자체 주소면 행을 지운다."""
     if not cfg.browser_history_dirs:
         return
     with _lock:
@@ -141,6 +142,9 @@ def resolve(store, cfg, now):
                         store.delete_web_tab(row["id"])
                         continue
                     try:
+                        if urlsplit(raw).hostname in _OWN_HOSTS:
+                            store.delete_web_tab(row["id"])
+                            continue
                         if urlsplit(raw).scheme in ("http", "https"):
                             url = clean_url(raw)
                     except ValueError:

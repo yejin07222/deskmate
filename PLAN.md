@@ -619,6 +619,7 @@ REQUIREMENTS.md 22번은 [필수]로 바꾸고 웨일 방문 기록을 넣어 �
 - 언제: 주소 없는 행이 있을 때 최대 60초에 한 번, 틱을 막지 않게 워커 스레드에서. "시작"을 누를 때도 열기 전에 한 번. 3번 못 찾으면 그만둔다.
 - 46번: 주소(퍼센트 인코딩을 푼 것 포함), 탭 제목, 기록의 페이지 제목 중 하나라도 걸리면 저장하지 않고 `web_tabs` 행도 지운다. `privacy.has_excluded_word` 재사용.
 - `http`/`https`만 저장한다.
+- DeskMate 자체 주소(호스트가 `127.0.0.1`, `localhost`, 포트 무관)는 저장하지 않고 `web_tabs` 행을 지운다.
 - **저장 전 민감한 값 지우기** (`history.py`의 순수 함수 `clean_url`):
   - `#` 부분은 전부 지운다.
   - 쿼리 항목은 이름(퍼센트 인코딩을 풀고 대소문자 무시)에 `token`, `access_token`, `code`, `key`, `sig`, `signature`, `auth`, `session`, `sid`, `password`, `state`, `ticket` 중 하나가 **포함되면** 이름과 값을 지운다. 남는 항목의 순서와 표기는 그대로 둔다.
