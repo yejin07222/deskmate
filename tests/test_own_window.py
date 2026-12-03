@@ -138,6 +138,10 @@ class Flow:
         self.see(win("whale.exe", "Netflix"), minutes)
 
     def away(self, minutes):
+        from stage3 import show
+
+        if self.probe.title != "DeskMate":  # 문서를 켠 채 입력이 없으면 "읽는 중"이 된다
+            show(self.probe, self.desk.blank)
         self.probe.idle = 600.0
         self.run(minutes)
 
@@ -272,7 +276,7 @@ def test_resume_after_rest(flow):
     flow.rest(3)
     flow.own(3)
     assert flow.store.latest_resume_offer() is None  # 휴식 뒤에는 같은 일을 다시 해야 돌아온 것
-    flow.see(flow.desk.report, 1)
+    flow.see(flow.desk.other, 1)  # 보고서는 닫힌 채
     assert flow.store.latest_resume_offer()["todo_key"] == key
 
 
