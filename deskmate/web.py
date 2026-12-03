@@ -8,7 +8,7 @@ from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from . import (__version__, coach, control, decide, environment, history, judge, labels,
+from . import (__version__, coach, control, decide, env_remove, environment, history, judge, labels,
                launcher, page, resume, routine, session, todos, totals)
 from .config import CONFIG_PATH, PROJECT_ROOT, WEEKDAYS
 from .privacy import has_excluded_word
@@ -70,7 +70,8 @@ class App:
                  "/finish": self._finish, "/study_off": self._study_off,
                  "/label": self._label, "/label/sample": self._label_sample,
                  "/done": self._done, "/undo": self._done, "/pause": self._pause,
-                 "/config": self._config, "/wipe": self._wipe}
+                 "/config": self._config, "/wipe": self._wipe,
+                 "/env/remove": self._env_remove, "/env/restore": self._env_restore}
         if method != "POST" or path not in posts:
             return self._reply(404, "없음")
 
@@ -103,7 +104,8 @@ class App:
         if path == "/start":
             # 기억해 둔 것이 있는지. 모두 이미 열려 있는 것과 처음인 것을 가른다.
             env = environment.build(self.store, key, now, self.cfg.interval_sec)
-            known = launcher.targets(self.store, self.cfg, env)
+            env_remove.update(self.store, key, now)
+            known = launcher.targets(self.store, self.cfg, env, key)
             number = launcher.launch(self.store, self.cfg, key, now, windows, self.opener,
                                      playing=self._playing())
             self._notice = self._opened(todo.title, number, known)
@@ -219,11 +221,11 @@ class App:
                 '<header><h1>DeskMate</h1><a href="/settings" aria-label="설정">⚙</a></header>'
                 f"{body}<script>{page.SCRIPT}</script></body></html>")
 
-    def _form(self, path, label, inputs="", kind="", aria="", **values):
+    def _form(self, path, label, inputs="", style="", aria="", values=None, **more):
         hidden = "".join(
             f'<input type="hidden" name="{name}" value="{html.escape(str(value))}">'
-            for name, value in {"token": self.token, **values}.items())
-        attrs = (f' class="{kind}"' if kind else "") + (f' aria-label="{aria}"' if aria else "")
+            for name, value in {"token": self.token, **(values or {}), **more}.items())
+        attrs = (f' class="{style}"' if style else "") + (f' aria-label="{aria}"' if aria else "")
         return (f'<form method="post" action="{path}">{hidden}{inputs}'
                 f"<button{attrs}>{label}</button></form>")
 
@@ -240,31 +242,53 @@ class App:
         return ('<nav class="actions">'
                 f'<details><summary>+ 추가</summary>{self._form("/add", "추가", add)}</details>'
                 "<details><summary>그냥 공부 시작</summary>"
-                f'{self._form("/quick", "그냥 공부 시작", quick, kind="go")}</details></nav>')
+                f'{self._form("/quick", "그냥 공부 시작", quick, style="go")}</details></nav>')
 
     def _check(self, todo):
         path, mark, aria = (("/undo", "☑", "완료 해제") if todo.done
                             else ("/done", "☐", "완료"))
-        return self._form(path, mark, kind="check", aria=aria, key=todo.key)
+        return self._form(path, mark, style="check", aria=aria, key=todo.key)
+
+    def _targets(self, key) -> list[tuple]:
+        env = environment.build(self.store, key, self.clock.now(), self.cfg.interval_sec)
+        return [item for item, _ in launcher.targets(self.store, self.cfg, env, key)]
+
+    def _item_name(self, kind, value, titles) -> str | None:
+        """칩의 이름. 제외 단어가 든 것은 None (웹은 주소의 호스트만)."""
+        if kind == "url":
+            name = "LMS 과제"
+        elif kind == "web":
+            name = titles.get(value) or urlsplit(value).hostname
+        else:
+            name = value[:-4] if kind == "program" else value
+        for text in (name, urlsplit(value).hostname if kind == "web" else None):
+            if text and not has_excluded_word(text, self.cfg.exclude_words):
+                return text
+        return None
 
     def _chips(self, key):
-        """[시작]으로 열릴 것의 이름."""
-        env = environment.build(self.store, key, self.clock.now(), self.cfg.interval_sec)
+        """[시작]으로 열릴 것의 이름과 ✕, 방금 뺀 것의 ↺."""
         titles = {history.canonical(r["url"]): r["title"]
                   for r in self.store.web_tabs(key) if r["url"]}
-        names = []
-        for (kind, value), _ in launcher.targets(self.store, self.cfg, env):
-            if kind == "url":
-                name = "LMS 과제"
-            elif kind == "web":
-                name = titles.get(value) or urlsplit(value).hostname
-            else:
-                name = value[:-4] if kind == "program" else value
-            if has_excluded_word(name, self.cfg.exclude_words):
-                name = urlsplit(value).hostname if kind == "web" else None
+        chips = []
+        for kind, value in self._targets(key):
+            name = self._item_name(kind, value, titles)
             if name:
-                names.append(f'<span class="chip">{html.escape(name)}</span>')
-        return f'<span class="chips">{"".join(names) or "아직 배운 창 없음"}</span>'
+                drop = self._form("/env/remove", "✕", style="x", aria="빼기",
+                                  values={"key": key, "kind": kind, "item": value})
+                chips.append(f'<span class="chip">{html.escape(name)}{drop}</span>')
+        empty = "" if chips else "아직 배운 창 없음"
+        gone = env_remove.chips(self.store, key, self.clock.now())
+        for kind, value, how in gone:
+            name = self._item_name(kind, value, titles)
+            if name:
+                label = "자동으로 뺐어요 ↺" if how == "auto" else "뺐어요 ↺"
+                undo = self._form("/env/restore", label, style="x",
+                                  values={"key": key, "kind": kind, "item": value})
+                chips.append(f'<span class="chip gone">{html.escape(name)} {undo}</span>')
+                empty = ""
+        opened = " open" if gone else ""
+        return f'<span class="chips{opened}">{"".join(chips) or empty}</span>'
 
     def _line(self, todo, current, spent, resuming):
         now = self.clock.now()
@@ -291,7 +315,7 @@ class App:
         if not todo.done:
             path, label = (("/resume", "이어하기") if todo.key == resuming
                            else ("/start", "시작"))
-            button = self._form(path, label, kind="go", key=todo.key)
+            button = self._form(path, label, style="go", key=todo.key)
             chips = self._chips(todo.key)
         classes = "todo" + (" current" if todo.key == current else "") + (
             " done" if todo.done else "")
@@ -360,6 +384,8 @@ class App:
         return todo.key if todo and not todo.submitted else None
 
     def _page(self):
+        for todo in self._todos():
+            env_remove.update(self.store, todo.key, self.clock.now())
         items, checked = self._listed()
         current = session.current(self.store)
         spent = totals.by_task(self.store, self.cfg, self.clock.now())
@@ -380,7 +406,8 @@ class App:
             self._status_text(), coach.level(self.store), self._resuming(items),
             [r["id"] for r in coach.open_suggestions(self.store, self.clock.now())],
             [(t.key, t.title, str(t.due), t.done) for t in items + checked],
-            [(r["id"], r["answer"], r["active"]) for r in self.store.routines()])
+            [(r["id"], r["answer"], r["active"]) for r in self.store.routines()],
+            [env_remove.chips(self.store, t.key, self.clock.now()) for t in items])
         return hashlib.sha256(repr(parts).encode()).hexdigest()
 
     def _done(self, path, fields, now):
@@ -393,6 +420,17 @@ class App:
                 session.stop(self.store, now, self.cfg.interval_sec)
                 control.set_hand_study(self.store, False)
             todos.set_done(self.store, key, done, now)
+
+    def _env_remove(self, path, fields, now):
+        key, item = fields.get("key", ""), (fields.get("kind", ""), fields.get("item", ""))
+        if not any(t.key == key for t in self._todos()) or item not in self._targets(key):
+            return self._reply(404, "뺄 수 없는 항목이에요. 새로고침해 주세요.")
+        self.store.add_env_removed(key, *item, "user", now)
+
+    def _env_restore(self, path, fields, now):
+        if not self.store.restore_env(fields.get("key", ""), fields.get("kind", ""),
+                                      fields.get("item", ""), now):
+            return self._reply(404, "되돌릴 항목이 없어요. 새로고침해 주세요.")
 
     def _pause(self, path, fields, now):
         control.set_paused(self.store, fields.get("on") == "1", now)
@@ -441,7 +479,7 @@ class App:
         return self._sub_page("기록 전부 지우기", (
             "<p>사용 기록을 모두 지웁니다. 되돌릴 수 없어요. 직접 넣은 일, 완료 표시, "
             "LMS 내용은 남습니다.</p>"
-            + self._form("/wipe", "전부 지우기", kind="danger", confirm="1")))
+            + self._form("/wipe", "전부 지우기", style="danger", confirm="1")))
 
     def _help_hotkeys(self):
         rows = (("화면 열기", self.cfg.hotkey_open), ("일시정지 / 다시 기록", self.cfg.hotkey_pause),

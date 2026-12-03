@@ -3,7 +3,7 @@ import os
 from datetime import datetime
 from urllib.parse import unquote, unquote_plus, urlsplit
 
-from . import environment, history, session
+from . import env_remove, environment, history, session
 from .models import KST
 from .privacy import WEB_BROWSERS, has_excluded_word
 from .windows import DOCUMENT_EXTENSIONS, item_of, segments, visible_windows
@@ -48,8 +48,8 @@ def _safe_web_url(url, words) -> bool:
                         for text in (url, unquote(url), unquote_plus(url))))
 
 
-def targets(store, cfg, env) -> list[tuple]:
-    """열 수 있는 (항목, 여는 대상). 경로를 모르거나 열면 안 되는 것은 빠진다."""
+def targets(store, cfg, env, key=None) -> list[tuple]:
+    """열 수 있는 (항목, 여는 대상). 경로를 모르거나 열면 안 되는 것, key 에서 뺀 것은 빠진다."""
     def clean(path):
         return path and not has_excluded_word(path, cfg.exclude_words)
 
@@ -67,7 +67,8 @@ def targets(store, cfg, env) -> list[tuple]:
         if not (clean(exe) and exe.lower().endswith(".exe")):
             exe = None  # 경로를 모르면 기본 브라우저
         result.append((("web", url), (url, exe)))
-    return result
+    gone = env_remove.removed(store, key) if key else set()
+    return [(item, target) for item, target in result if item not in gone]
 
 
 def open_web_items(store, cfg, key, windows, playing=()) -> set:
@@ -126,6 +127,7 @@ def launch(store, cfg, key, now, open_windows, opener, source="start", only=None
 
     until: 주소를 고를 작업 구간의 끝. playing: 재생 중인 MediaSession (이미 열린 것으로 본다).
     """
+    env_remove.update(store, key, now)
     previous = environment.last_session(store, key, now)
     env = environment.build(store, key, until or now, cfg.interval_sec)
     opened = open_items(cfg, open_windows)
@@ -140,7 +142,7 @@ def launch(store, cfg, key, now, open_windows, opener, source="start", only=None
     # 파일 창만 있는 프로그램도 작업 동반이면 "이미 열려 있음"이다.
     rows += [("already_open", item, "companion") for item in sorted(companions - opened[0])
              if is_open(item, opened)]
-    for item, target in targets(store, cfg, env):
+    for item, target in targets(store, cfg, env, key):
         if only is not None and item not in only:
             continue
         if is_open(item, opened):

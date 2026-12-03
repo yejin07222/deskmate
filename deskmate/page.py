@@ -30,7 +30,9 @@ a{color:#302c29}
 .note,small{display:block}
 .urgent{color:#9a4f47}
 .chips{display:none}
-.todo:hover .chips,.todo:focus-within .chips{display:block}
+.todo:hover .chips,.todo:focus-within .chips,.chips.open{display:block}
+.chip.gone{opacity:.6}
+button.x{border:0;background:none;font-size:13px;padding:0 2px}
 .chip{display:inline-block;border:1px solid #e3ece8;padding:0 4px;margin:2px 2px 0 0;
 background:#fcfdfc}
 form{display:inline-block;margin:2px}

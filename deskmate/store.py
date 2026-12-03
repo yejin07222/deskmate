@@ -34,6 +34,9 @@ CREATE TABLE IF NOT EXISTS launches(
 CREATE TABLE IF NOT EXISTS launch_items(
     launch_id INTEGER NOT NULL, "set" TEXT NOT NULL, kind TEXT NOT NULL, item TEXT NOT NULL,
     result TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS env_removed(
+    todo_key TEXT NOT NULL, kind TEXT NOT NULL, item TEXT NOT NULL, how TEXT NOT NULL,
+    removed_ts TEXT NOT NULL, restored_ts TEXT);
 CREATE TABLE IF NOT EXISTS resume_offers(
     break_start TEXT NOT NULL, todo_key TEXT NOT NULL, asked_ts TEXT NOT NULL, accepted_ts TEXT);
 CREATE TABLE IF NOT EXISTS web_tabs(
@@ -98,7 +101,7 @@ TABLES = ("records", "audio", "events", "state", "idle_questions", "activity", "
           "launches", "launch_items", "resume_offers", "web_tabs",
           "decisions", "suggestions", "routines",
           "judgments", "companions", "llm_calls", "title_answers", "title_cache", "reviews",
-          "labels", "eval_answers")
+          "labels", "eval_answers", "env_removed")
 # 앞뒤나 LLM 으로 정한 틱은 작업 환경(20)에 쓰지 않는다.
 _NOT_GUESSED = ("ts NOT IN (SELECT ts FROM judgments WHERE source IN ('llm', 'neighbor'))")
 # 할 일과 LMS 내용. 기본 wipe 는 남기고 wipe --all 만 지운다.
@@ -333,6 +336,24 @@ class Store:
             self._db.execute("UPDATE resume_offers SET accepted_ts = ? "
                              "WHERE todo_key = ? AND accepted_ts IS NULL",
                              (to_text(now), todo_key))
+
+    def env_removed(self, todo_key) -> list[dict]:
+        """뺀 기록 (되돌린 것 포함), 오래된 것부터."""
+        return self._rows("SELECT * FROM env_removed WHERE todo_key = ? ORDER BY rowid",
+                          (todo_key,))
+
+    def add_env_removed(self, todo_key, kind, item, how, now):
+        with self._lock, self._db:
+            self._db.execute("INSERT INTO env_removed VALUES (?, ?, ?, ?, ?, NULL)",
+                             (todo_key, kind, item, how, to_text(now)))
+
+    def restore_env(self, todo_key, kind, item, now) -> bool:
+        """행은 지우지 않고 되돌린 시각을 남긴다."""
+        with self._lock, self._db:
+            return self._db.execute(
+                "UPDATE env_removed SET restored_ts = ? WHERE todo_key = ? AND kind = ? "
+                "AND item = ? AND restored_ts IS NULL",
+                (to_text(now), todo_key, kind, item)).rowcount > 0
 
     def add_launch(self, now, source, todo_key, rows) -> int:
         """rows: (set, (종류, 값), 결과)."""

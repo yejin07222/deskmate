@@ -1,5 +1,5 @@
 """이어하기 (요구사항 51): 물을 때를 판단하고, 수락하면 닫힌 것만 연다."""
-from . import environment, launcher
+from . import env_remove, environment, launcher
 from .classify import REST, STUDY, TASK, normalize
 from .models import ACTIVE, AWAY
 
@@ -79,7 +79,7 @@ def targets(store, cfg, key, until, open_windows) -> set:
     # 뒤 탭은 볼 수 없으므로, 주소는 그 브라우저의 창이 하나도 없을 때만 닫힘으로 본다.
     running = {w.app.lower() for w in open_windows}
     browser_open = {("web", url) for url, app in env.web if app in running}
-    return {item for item, _ in launcher.targets(store, cfg, env)
+    return {item for item, _ in launcher.targets(store, cfg, env, key)
             if item[0] != "url" and item in previous and item not in browser_open
             and not launcher.is_open(item, opened)}
 
@@ -92,6 +92,7 @@ def accept(store, cfg, key, now, open_windows, opener) -> int:
     """닫힌 것만 연다. 열기 기록 번호를 돌려준다."""
     # 돌아온 뒤에 다시 일했어도 "아까"는 휴식 전의 작업이다.
     until = store.pending_resume(key) or now
+    env_remove.update(store, key, now)
     only = targets(store, cfg, key, until, open_windows)
     number = launcher.launch(store, cfg, key, now, open_windows, opener,
                              source="resume", only=only, until=until)
