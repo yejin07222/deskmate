@@ -195,7 +195,7 @@ def test_models(store, data_dir, clock):
 def test_examples_only_before(store, cfg, clock):
     key = add_todo(store)
     vague(store, key, 1)
-    store.save_title_answer("fakeapp.exe", "나중에 답한 창", "study", None, at(9).isoformat())
+    store.save_title_answer("fakeapp.exe", "나중에 답한 창", "study", None, at(9))
     sdk = FakeSDK(choice("T1"))
     run(store, cfg, clock, sdk)
     assert "나중에 답한 창" not in sdk.sent
