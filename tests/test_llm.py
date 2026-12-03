@@ -56,6 +56,7 @@ def test_ollama_request(store, data_dir, clock, settings, url, model):
     assert schema_of(request) == SCHEMA
     assert body["options"]["temperature"] == 0
     assert 0 < body["options"]["num_predict"] <= 1024
+    assert body["keep_alive"] == "30s"
     assert "가짜 창" in sdk.sent
     check_saved(data_dir, model)
 
@@ -169,3 +170,10 @@ def test_package_missing(store, anthropic_cfg, clock, monkeypatch, data_dir):
     assert ask(LLM(store, anthropic_cfg, clock, key=KEY)) is None
     assert KEY.encode() not in db_bytes(data_dir)
     assert query(data_dir, "SELECT COUNT(*) FROM llm_calls")[0][0] <= 1
+
+
+@pytest.mark.parametrize("value", ["0", "5m"])
+def test_ollama_keep_alive_setting(store, data_dir, clock, value):
+    sdk = FakeSDK(choice("study"))
+    ask(make_llm(store, config(data_dir, ollama_keep_alive=value), clock, sdk, key=None))
+    assert sdk.requests[0]["body"]["keep_alive"] == value

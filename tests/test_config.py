@@ -197,3 +197,22 @@ def test_llm_settings_refused(tmp_path, key, value):
 
     with pytest.raises(ConfigError, match=f"설정 값이 잘못됨: {key}"):
         _load(tmp_path, f'{key} = "{value}"\n')
+
+
+# Ollama 가 답한 뒤 모델을 메모리에 두는 시간
+@pytest.mark.parametrize("value", ["0", "500ms", "30s", "5m", "1h"])
+def test_keep_alive(tmp_path, value):
+    from deskmate.config import load_config
+
+    assert load_config(None).ollama_keep_alive == "30s"
+    assert _load(tmp_path, f'ollama_keep_alive = "{value}"\n').ollama_keep_alive == value
+
+
+@pytest.mark.parametrize("line", [
+    'ollama_keep_alive = ""', 'ollama_keep_alive = "30"', 'ollama_keep_alive = "-1"',
+    'ollama_keep_alive = "-1m"', 'ollama_keep_alive = "forever"', 'ollama_keep_alive = 30'])
+def test_keep_alive_refused(tmp_path, line):
+    from deskmate.config import ConfigError
+
+    with pytest.raises(ConfigError, match="설정 값이 잘못됨: ollama_keep_alive"):
+        _load(tmp_path, line + "\n")
