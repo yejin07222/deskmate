@@ -95,14 +95,14 @@ def test_error_says_why_without_details(cfg, store, clock, data_dir):
 
 def test_now_working(app, store, clock):
     """N-2"""
-    assert "지금 하는 일" not in page(app)
+    assert 'id="timer"' not in page(app)
     start(store, add_todo(store, "가짜 <b>과제"), clock)
     clock.advance(23 * 60 + 40)
     text = page(app)
-    assert "지금 하는 일: 가짜 &lt;b&gt;과제" in text and "<b>과제" not in text
-    assert re.search(r'data-sec="1420"[^>]*>23</span>분째', text)
+    assert '<p class="now">가짜 &lt;b&gt;과제</p>' in text and "<b>과제" not in text
+    assert re.search(r'id="timer" data-sec="1420">00:23:40<', text)
     assert ">끝내기</button>" in text
-    assert text.index("지금 하는 일") < text.index("<ul>")
+    assert text.index('id="timer"') < text.index('<ul id="todos">')
 
 
 def test_script_allowed_by_hash(app, store, clock):
@@ -126,7 +126,7 @@ def test_finish(app, store, clock):
     assert post(app, "/finish", key=key)[0] == 303
     assert started(store) is None and not control.is_hand_study(store)
     assert [t.done for t in todos.list_todos(store, now=clock.now())] == [False]
-    assert "지금 하는 일" not in page(app)
+    assert 'id="timer"' not in page(app)
 
 
 @pytest.mark.parametrize("form, status", [({"key": "my:999"}, 409), ({"token": "x"}, 403)])
@@ -145,19 +145,19 @@ def test_study_mode(app, store, clock):
     """N-4"""
     from deskmate import control
 
-    assert "공부 모드 켜짐" not in page(app)
+    assert "공부 모드 중" not in page(app)
     key = add_todo(store)
     start(store, key, clock)
     control.set_hand_study(store, True)
     text = page(app)
-    assert "공부 모드 켜짐" in text and ">끄기</button>" in text
-    assert text.index("공부 모드 켜짐") < text.index("<ul>")
+    assert "공부 모드 중" in text and ">끄기</button>" in text
+    assert text.index("공부 모드 중") < text.index('<ul id="todos">')
 
     assert post(app, "/study_off", token="x")[0] == 403
     assert control.is_hand_study(store)
     assert post(app, "/study_off")[0] == 303
     assert not control.is_hand_study(store) and started(store) == key
-    assert "공부 모드 켜짐" not in page(app)
+    assert "공부 모드 중" not in page(app)
 
 
 def test_notice_opened_once(app, desk, cfg, store, probe, clock, opener):
@@ -216,9 +216,9 @@ def test_current_row_marked(app, store, clock):
     """N-6"""
     add_todo(store, "다른 가짜 일")
     key = add_todo(store, "하는 가짜 일")
-    assert "<mark>" not in page(app)
+    assert "todo current" not in page(app)
     start(store, key, clock)
     text = page(app)
-    (marked,) = re.findall(r"<mark>(.*?)</mark>", text)
+    (marked,) = re.findall(r'<li class="todo current">.*?</li>', text, re.S)
     assert "▶" in marked and "하는 가짜 일" in marked and "다른" not in marked
     assert text.count(">시작</button>") == 2

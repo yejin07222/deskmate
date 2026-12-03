@@ -161,7 +161,9 @@ def test_routine_answers(app, store, data_dir):
     assert rows(data_dir, "routines", "answer, active")[0] == (1, 1)
     assert rows(data_dir, "routines", "answer")[1] == (0,)
     text = page(app)
-    assert "other.exe" not in text and ">그만 챙기기</button>" in text
+    assert "other.exe" not in text
+    settings = request(app, route="/settings")[2].decode("utf-8")
+    assert "other.exe" not in settings and ">그만 챙기기</button>" in settings
 
     post(app, "/routine", id=1, answer="stop")
     assert rows(data_dir, "routines", "answer, active")[0] == (1, 0)

@@ -36,11 +36,12 @@ def history(store):
 
 
 def now_line(text):
-    return re.sub(r"<[^>]+>", "", re.search(r"<p>지금 하는 일.*?</p>", text, re.S)[0])
+    box = re.search(r'<section id="top".*?</section>', text, re.S)[0]
+    return " · ".join(t.strip() for t in re.findall(r">([^<]+)<", box) if t.strip())
 
 
 def rows(text):
-    return {name: next(r for r in re.findall(r"<li>.*?</li>", text, re.S) if name in r)
+    return {name: next(r for r in re.findall(r'<li class="todo.*?</li>', text, re.S) if name in r)
             for name in ("가짜 시험 준비", "가짜 실험 정리")}
 
 
@@ -49,11 +50,11 @@ def test_now_line(cfg, store, clock):
     a, _ = history(store)
     start(store, a, clock)
     clock.advance(12 * 60)
-    expected = "가짜 시험 준비 · 12분째 · 오늘 1시간 40분 · 이번 주 8시간 · 총 18시간"
+    expected = "가짜 시험 준비 · 00:12:00 · 오늘 1시간 40분 · 이번 주 8시간 · 총 18시간"
     assert expected in now_line(page(cfg, store, clock))
 
     start(store, a, clock)
-    assert expected.replace("12분째", "0분째") in now_line(page(cfg, store, clock))
+    assert expected.replace("00:12:00", "00:00:00") in now_line(page(cfg, store, clock))
 
 
 def test_survives_reopen(cfg, data_dir, clock):
@@ -84,4 +85,4 @@ def test_no_record(cfg, store, clock):
     key = add_todo(store)
     assert "<small>" not in page(cfg, store, clock)
     start(store, key, clock)
-    assert "0분째 · 오늘 0분 · 이번 주 0분 · 총 0분" in now_line(page(cfg, store, clock))
+    assert "00:00:00 · 오늘 0분 · 이번 주 0분 · 총 0분" in now_line(page(cfg, store, clock))
