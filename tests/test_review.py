@@ -1,7 +1,7 @@
 """19 — 개입 검토는 막기만 한다. 마감 위험은 막을 수 없다."""
 import pytest
 
-from lms_fakes import FakeCanvas, assignment, client, seed_assignment, seed_course
+from lms_fakes import BASE, FakeCanvas, assignment, client, seed_assignment, seed_course
 from stage3 import Opener
 from stage5 import Alerts, at, config, rows, seed_activity, seed_suggestion
 from stage6 import KEY, FakeSDK, make_llm, schema_of, verdict
@@ -105,7 +105,8 @@ def test_blocks_direct_open(make, store, data_dir, send):
     for number in (1, 2):
         seed_suggestion(data_dir, number, at(9, number, day=-1), target="lms:11",
                         reaction="accept")
-    case = make(answer=verdict(send=send), level="strict", lms=client(canvas))
+    case = make(answer=verdict(send=send), level="strict", lms=client(canvas),
+                lms_url=BASE)  # 같은 호스트의 주소만 연다
     case.check()
     assert bool(case.opener.opened) is send
     assert bool(case.alerts.sent) is send
