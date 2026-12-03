@@ -54,9 +54,26 @@ def test_linked_file(store, probe, clock, recorder):
     assert started(store) == key
 
 
+SHORT = 12  # 1분 틱 수. 이보다 많이 끼면 처음부터.
+
+
+@pytest.mark.parametrize("window", [NETFLIX, VAGUE])
+def test_short_interruption_continues(store, probe, clock, recorder, window):
+    """보완 1: 끼어든 1분은 5분에 넣지 않는다."""
+    key = add_todo(store)
+    began = clock.now()
+    work(probe, recorder, clock, ticks=40)
+    work(probe, recorder, clock, window, ticks=SHORT)
+    work(probe, recorder, clock, ticks=FIVE - 40)
+    assert started(store) is None
+    work(probe, recorder, clock, ticks=1)
+    assert started(store) == key
+    assert store.get_state("session_since") == began.isoformat()
+
+
 @pytest.mark.parametrize("between", ["rest", "other", "gap"])
-def test_interruption_restarts_count(store, probe, clock, recorder, between):
-    """2"""
+def test_long_interruption_restarts_count(store, probe, clock, recorder, between):
+    """2, 보완 1"""
     key = add_todo(store)
     work(probe, recorder, clock, ticks=40)
     if between == "gap":
@@ -64,7 +81,7 @@ def test_interruption_restarts_count(store, probe, clock, recorder, between):
         clock.advance(60)
         recorder.store.add_event(clock.now() - timedelta(seconds=1), "resume")
     else:
-        work(probe, recorder, clock, NETFLIX if between == "rest" else VAGUE, ticks=1)
+        work(probe, recorder, clock, NETFLIX if between == "rest" else VAGUE, ticks=SHORT + 1)
     work(probe, recorder, clock, ticks=FIVE)
     assert started(store) is None
     work(probe, recorder, clock, ticks=1)
@@ -106,16 +123,85 @@ def test_keeps_started_task(store, probe, clock, recorder):
     assert AUTO not in page(app(recorder.cfg, store, clock))
 
 
-def test_finish_counts_again(cfg, store, probe, clock, recorder):
-    """3"""
-    key = add_todo(store)
-    work(probe, recorder, clock)
+HALF_HOUR = 360  # 30분 틱 수
+
+
+def finish(cfg, store, clock, key):
     web = app(cfg, store, clock)
     assert request(web, "POST", "/finish", token=web.token, key=key)[0] == 303
-    work(probe, recorder, clock, ticks=FIVE)
+
+
+def finished(cfg, store, probe, clock, recorder):
+    """자동으로 잡힌 뒤 "끝내기"를 누른 할 일."""
+    key = add_todo(store)
+    work(probe, recorder, clock)
+    assert started(store) == key
+    finish(cfg, store, clock, key)
+    return key
+
+
+def away(probe, recorder, clock, kind, ticks):
+    if kind == "away":
+        probe.idle = 600.0
+        work(probe, recorder, clock, ("explorer.exe", "바탕 화면"), ticks)
+        probe.idle = 0.0
+    else:
+        window = {"rest": NETFLIX, "study": ("chrome.exe", "가짜 강의 - Chrome"),
+                  "task": ("winword.exe", "가짜 실험 정리 - Word")}[kind]
+        work(probe, recorder, clock, window, ticks)
+    last = recorder.store.activity_between(clock.now() - timedelta(hours=1), clock.now())[-1]
+    assert last.category == kind
+
+
+def test_finish_blocks_half_hour(cfg, store, probe, clock, recorder):
+    """보완 2"""
+    key = finished(cfg, store, probe, clock, recorder)
+    work(probe, recorder, clock, ticks=HALF_HOUR + FIVE)
     assert started(store) is None
     work(probe, recorder, clock, ticks=1)
     assert started(store) == key
+
+
+@pytest.mark.parametrize("kind", ["rest", "away", "study", "task"])
+def test_long_break_lifts_block(cfg, store, probe, clock, recorder, kind):
+    """보완 3"""
+    key = finished(cfg, store, probe, clock, recorder)
+    if kind == "task":
+        add_todo(store, "가짜 실험 정리")
+    away(probe, recorder, clock, kind, FIVE + 1)
+    if kind == "task":  # 다른 할 일은 자동으로 잡혔다가, 돌아오면 끝난다
+        work(probe, recorder, clock, ticks=1)
+    work(probe, recorder, clock, ticks=FIVE)
+    if kind != "task":
+        assert started(store) is None
+        work(probe, recorder, clock, ticks=1)
+    else:
+        work(probe, recorder, clock, ticks=1)
+    assert started(store) == key
+
+
+def test_short_break_keeps_block(cfg, store, probe, clock, recorder):
+    """보완 3: 5분까지는 풀리지 않고, 중간에 돌아오면 다시 잰다."""
+    finished(cfg, store, probe, clock, recorder)
+    for _ in range(2):
+        away(probe, recorder, clock, "rest", FIVE)
+        work(probe, recorder, clock, ticks=1)
+    work(probe, recorder, clock, ticks=FIVE + 1)
+    assert started(store) is None
+
+
+def test_block_survives_restart_and_is_per_todo(cfg, store, probe, clock, recorder):
+    """보완 4"""
+    from deskmate.recorder import Recorder
+
+    finished(cfg, store, probe, clock, recorder)
+    again = Recorder(cfg, store, probe, clock)
+    work(probe, again, clock)
+    assert started(store) is None
+
+    other = add_todo(store, "가짜 실험 정리")
+    work(probe, again, clock, ("winword.exe", "가짜 실험 정리 - Word"))
+    assert started(store) == other
 
 
 def test_survives_restart(cfg, store, probe, clock, recorder):
