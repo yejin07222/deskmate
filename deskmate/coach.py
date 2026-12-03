@@ -6,10 +6,12 @@ from dataclasses import replace
 from datetime import timedelta
 
 from . import control, decide, launcher, lms_sync, resume, routine, session
-from .classify import REST, STUDY
+from .classify import REST, STUDY, TASK
 from .decide import ASK, NONE, OPEN
+from .judge import open_todos, title_key
 from .models import ACTIVE, AWAY, EXCLUDED
 from .privacy import WEB_BROWSERS, has_excluded_word
+from .sanitize import blocked
 from .store import from_text, to_text
 from .todos import list_todos
 from .windows import file_name
@@ -21,6 +23,8 @@ QUIET_AFTER = timedelta(minutes=60)
 USED_SEC = 60  # 바로 연 항목을 이만큼 앞에 두면 수락
 BUTTONS = {"start": "accept", "later": "later", "rest": "refuse", "study": "correct",
            "stop": "refuse"}
+ASK_BUTTONS = {"yes": "accept", "no": "refuse", "other": "correct"}  # 되묻기
+_QUESTIONS = {STUDY: "공부 중인가요?", REST: "쉬는 중인가요?"}
 
 
 def level(store) -> str:
@@ -55,6 +59,8 @@ def routines_for(store, cfg) -> list:
 
 def todo_key_of(store, kind, target) -> str | None:
     """제안이 가리키는 할 일 key. 할 일이 아니면 None."""
+    if kind == "classify":
+        return None
     if kind != "routine":
         return target
     row = _routine_of(store, target)
@@ -109,7 +115,7 @@ def _open_target(store, cfg, kind, target, now, open_windows, opener, playing=()
                            source="suggestion", playing=playing)
 
 
-def _correct_break(store, until, now):
+def _correct_break(store, cfg, until, now):
     """제안 때의 휴식 구간(지금까지 이어진 것 포함)을 공부로 고친다."""
     rows = store.activity_between(until - timedelta(hours=12), now)
     last = next((i for i in range(len(rows) - 1, -1, -1)
@@ -122,15 +128,55 @@ def _correct_break(store, until, now):
     while end + 1 < len(rows) and rows[end + 1].category == REST:
         end += 1
     store.set_category(rows[first].ts, rows[end].ts, STUDY)
+    # 그 구간의 애매했던 제목들은 다음에도 "공부"다.
+    for key, row in _titles(store, cfg, rows[first].ts, rows[end].ts):
+        if row["vague"]:
+            store.save_title_answer(*key, STUDY, None, now)
 
 
-def react(store, cfg, number, button, now, open_windows, opener, playing=()) -> bool:
-    """버튼 하나. 없거나 만료됐거나 이미 답한 제안이면 False."""
-    if button not in BUTTONS:
+def _titles(store, cfg, start, end):
+    """구간의 (제목 키, 틱 행). 제외 대상은 뺀다."""
+    for row in store.judged_between(start, end):
+        if row["title"] and not blocked(cfg, row["app"], row["title"]):
+            yield title_key(row["app"], row["title"]), row
+
+
+def _answer_ask(store, cfg, row, button, choice, now) -> bool:
+    """되묻기 답을 그 제목에 기억하고 해당 구간에 반영한다."""
+    app, title, guess, since = json.loads(row["target"])
+    category, todo_key = None, None  # "아니다": 규칙 결과를 둔다
+    if button == "yes":
+        category = guess
+    elif button == "other":
+        if choice in (STUDY, REST):
+            category = choice
+        elif any(t.key == choice for t in open_todos(store, now)):
+            category, todo_key = TASK, choice
+        else:
+            return False
+    if not store.react(row["id"], ASK_BUTTONS[button], now, "button"):
         return False
+    store.save_title_answer(app, title, category, todo_key, now)
+    if category:
+        times = [r["ts"] for key, r in _titles(store, cfg, from_text(since), now)
+                 if key == (app, title) and r["vague"]]
+        store.set_judged(times, category, todo_key, "answer")
+    return True
+
+
+def react(store, cfg, number, button, now, open_windows, opener, playing=(),
+          choice=None) -> bool:
+    """버튼 하나. 없거나 만료됐거나 이미 답한 제안이면 False."""
     row = next((r for r in open_suggestions(store, now) if r["id"] == number), None)
+    if row is None:
+        return False
+    asking = row["kind"] == "classify"
+    if button not in (ASK_BUTTONS if asking else BUTTONS):
+        return False
+    if asking:
+        return _answer_ask(store, cfg, row, button, choice, now)
     # 먼저 답을 남겨, 두 번 눌러도 한 번만 동작한다.
-    if row is None or not store.react(number, BUTTONS[button], now, "button"):
+    if not store.react(number, BUTTONS[button], now, "button"):
         return False
     if button == "start":
         launched = _open_target(store, cfg, row["kind"], row["target"], now, open_windows,
@@ -143,7 +189,7 @@ def react(store, cfg, number, button, now, open_windows, opener, playing=()) -> 
     elif button in ("rest", "study"):
         store.set_state("quiet_until", to_text(now + QUIET_AFTER))
         if button == "study":
-            _correct_break(store, from_text(row["ts"]), now)
+            _correct_break(store, cfg, from_text(row["ts"]), now)
     return True
 
 
@@ -151,10 +197,11 @@ class Coach:
     """lms 가 None 이면 LMS 과제는 확인할 수 없어 보내지 않는다."""
 
     def __init__(self, store, cfg, clock, notify, opener, list_windows=lambda: (), lms=None,
-                 enabled=lambda: True):
+                 enabled=lambda: True, judge=None):
         self.store, self.cfg, self.clock = store, cfg, clock
         self.notify, self.opener = notify, opener
         self.list_windows, self.lms, self.enabled = list_windows, lms, enabled
+        self.judge = judge
         self._lock = threading.Lock()  # 1분 확인과 이어하기가 겹치지 않게
         self._checked_at = None
         self._verified = {}  # 과목 id: 확인한 시각
@@ -203,8 +250,13 @@ class Coach:
             from_text(r["ts"]), r["kind"], r["situation"], r["target"], r["action"],
             r["reaction"], from_text(r["reaction_ts"]) if r["reaction_ts"] else None,
             r["delivery"]) for r in store.suggestions())
+        ask = None
+        asked = self.judge.question(now) if self.judge and activity else None
+        if asked and activity.category in (STUDY, REST):
+            ask = (asked["app"], asked["title"], activity.category)
+
         return decide.Context(
-            now=now, cfg=cfg, level=level(store), todos=tuple(todos),
+            ask=ask, now=now, cfg=cfg, level=level(store), todos=tuple(todos),
             spent={t.key: len(store.task_ticks(t.key, now)) * cfg.interval_sec for t in todos},
             category=activity.category if activity else None,
             # 최근 기록이 없으면 앞에 있는지 알 수 없다.
@@ -269,6 +321,8 @@ class Coach:
         self.store.add_decision(now, json.dumps(observed), choice.action, choice.reason, number)
 
     def _message(self, context, choice) -> str:
+        if choice.kind == "classify":
+            return _QUESTIONS[context.ask[2]]
         if choice.kind == "routine":
             row = _routine_of(self.store, choice.target)
             return f"오늘도 {routine.label(self.store, row['kind'], row['value'])} 할까요?"
@@ -284,11 +338,16 @@ class Coach:
     def _send(self, context, choice, returned) -> int:
         now = context.now
         message = self._message(context, choice)
+        target = choice.target
+        if choice.kind == "classify":  # 답을 반영할 구간까지 남긴다
+            since = self.judge.question(now)
+            since = since["since"] if since else now
+            target = json.dumps([*context.ask, to_text(since)], ensure_ascii=False)
         if returned:
             self.store.add_resume_offer(returned[1], choice.target, now)
         # 알림을 누르면 바로 보이도록 먼저 저장한다.
         number = self.store.add_suggestion(
-            ts=to_text(now), kind=choice.kind, situation=choice.situation, target=choice.target,
+            ts=to_text(now), kind=choice.kind, situation=choice.situation, target=target,
             action=choice.action, level=context.level, message=message, delivery="sent")
         if choice.action == OPEN:
             try:

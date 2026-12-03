@@ -2,12 +2,13 @@
 import base64
 import hashlib
 import html
+import json
 import secrets
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs
 
-from . import (coach, control, decide, environment, launcher, resume, routine, session,
-               todos)
+from . import (coach, control, decide, environment, judge, launcher, resume, routine,
+               session, todos)
 from .config import WEEKDAYS
 from .store import from_text
 
@@ -16,6 +17,7 @@ MAX_BODY = 4096
 QUICK_TITLE = "그냥 공부"
 _BUTTONS = (("start", "지금 시작"), ("later", "30분 뒤에"), ("rest", "지금은 쉴래"),
             ("study", "이건 공부 중이야"), ("stop", "오늘은 그만"))
+_ASK_BUTTONS = (("yes", "맞다"), ("no", "아니다"))
 _LEVELS = dict(zip(decide.LEVELS, ("조용히", "보통", "빡빡하게")))
 _FIRST_TIME = "처음이라 열 게 없어요. 이제부터 기억할게요"
 # 지난 분을 올린다. 서버와 브라우저의 시계 차이를 타지 않게 지난 초에서 이어 센다.
@@ -156,7 +158,7 @@ class App:
             self._resolve_urls()
             windows, playing = self.list_windows(), self._playing()
         if not coach.react(self.store, self.cfg, number, button, now, windows, self.opener,
-                           playing=playing):
+                           playing=playing, choice=fields.get("choice") or None):
             return self._reply(404, "답할 수 없는 제안")
 
     def _level(self, path, fields, now):
@@ -257,10 +259,27 @@ class App:
     def _suggestions(self):
         parts = []
         for row in coach.open_suggestions(self.store, self.clock.now()):
+            if row["kind"] == "classify":
+                parts.append(self._question(row))
+                continue
             buttons = "".join(self._form("/react", label, id=row["id"], button=name)
                               for name, label in _BUTTONS)
             parts.append(f"<p>{html.escape(row['message'])}</p>{buttons}")
         return "".join(parts)
+
+    def _question(self, row):
+        """되묻기: 정리한 제목과 맞다 / 아니다 / 다른 할 일."""
+        app, title = json.loads(row["target"])[:2]
+        buttons = "".join(self._form("/react", label, id=row["id"], button=name)
+                          for name, label in _ASK_BUTTONS)
+        choices = [("study", "공부"), ("rest", "휴식")]
+        choices += [(t.key, t.title) for t in judge.open_todos(self.store, self.clock.now())]
+        options = "".join(f'<option value="{html.escape(value)}">{html.escape(label)}</option>'
+                          for value, label in choices)
+        other = self._form("/react", "다른 할 일", f'<select name="choice">{options}</select> ',
+                           id=row["id"], button="other")
+        return (f"<p>{html.escape(row['message'])}<br>{html.escape(app)} · "
+                f"{html.escape(title)}</p>{buttons}{other}")
 
     def _levels(self):
         current = coach.level(self.store)

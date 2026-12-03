@@ -13,9 +13,9 @@ def routine_accuracy(store) -> dict:
 
 
 def suggestion_outcomes(store) -> dict:
-    """전달되고 반응이 정해진 제안. "공부 중"(correct)은 거절에도 센다."""
+    """전달되고 반응이 정해진 제안. "공부 중"(correct)은 거절에도 센다. 되묻기는 뺀다."""
     reactions = [s["reaction"] for s in store.suggestions()
-                 if s["delivery"] == "sent" and s["reaction"]]
+                 if s["delivery"] == "sent" and s["reaction"] and s["kind"] != "classify"]
     counts = {name: reactions.count(name)
               for name in ("accept", "later", "ignore", "refuse", "correct")}
     counts["refuse"] += counts["correct"]

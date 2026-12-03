@@ -2,7 +2,8 @@
 
 저장소나 화면을 읽지 않는다. 필요한 것은 모두 Context 로 받는다.
 """
-from dataclasses import dataclass, field
+import json
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
 from .classify import REST, STUDY, TASK
@@ -58,6 +59,7 @@ class Context:
     routines: tuple = ()
     doing: frozenset = frozenset()  # {(종류, 값)}
     resume: tuple | None = None  # (할 일 key, 쉰 초)
+    ask: tuple | None = None  # 애매한 지금 화면 (프로그램, 정리한 제목, 추측)
 
 
 @dataclass(frozen=True)
@@ -321,11 +323,29 @@ def recent_count(ctx) -> int:
 def choose(ctx) -> Choice:
     """한 번에 하나. 위험 > 반복 일 > 할 일 제안 > 긴 휴식. 돌아온 순간에는 이어하기만 본다."""
     reason = _blocked(ctx)
-    if reason:
-        return Choice(NONE, reason=reason)
-    rules = (_resume,) if ctx.resume else (_risk, _routine, _next, _rest)
-    for rule in rules:
-        found = rule(ctx)
-        if found:
-            return found
-    return Choice(NONE, reason="해당하는 상황 없음")
+    if not reason:
+        rules = (_resume,) if ctx.resume else (_risk, _routine, _next, _rest)
+        for rule in rules:
+            found = rule(ctx)
+            if found:
+                return found
+    found = _ask(ctx)
+    return found or Choice(NONE, reason=reason or "해당하는 상황 없음")
+
+
+def ask_target(app, title) -> str:
+    return json.dumps([app, title], ensure_ascii=False)
+
+
+def _ask(ctx):
+    """되묻기. 추측이 "공부"여도 보낸다. 답 대기 중, 하루 상한, 같은 제목은 안 보낸다."""
+    # 추측뿐인 분류는 "공부 중"으로 막지 않는다.
+    if not ctx.ask or ctx.resume or _blocked(replace(ctx, category=None)):
+        return None
+    app, title, guess = ctx.ask
+    target = ask_target(app, title)
+    asked = [p for p in ctx.past if p.kind == "classify"]
+    if (_pending(ctx, ctx.past) or any(json.loads(p.target)[:2] == [app, title] for p in asked)
+            or sum(p.ts.date() == ctx.now.date() for p in asked) >= ctx.cfg.ask_daily_limit):
+        return None
+    return _choice(ctx, ASK, "classify", target, f"애매한 분류: 추측 {guess}")
