@@ -3,7 +3,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-from . import control, history, idle_review, resume, routine, session
+from . import companion, control, history, idle_review, resume, routine, session
 from .models import ACTIVE, AWAY, EXCLUDED, KST, READING, AudioSource, Record
 from .presence import decide_presence
 from .privacy import WEB_BROWSERS, has_excluded_word, redact_title
@@ -134,6 +134,7 @@ class Recorder:
         if self.judge is not None:
             try:
                 activities = self.judge.apply(records, activities)
+                companion.observe(self.store, self.cfg, records[-1])
             except Exception as e:  # 판단이 실패해도 규칙 결과로 기록은 계속한다
                 self._log_once("judge_error", e)
         return activities

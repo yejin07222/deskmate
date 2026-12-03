@@ -663,3 +663,9 @@ class Store:
         with self._lock, self._db:
             self._db.execute("INSERT OR REPLACE INTO title_cache VALUES (?, ?, ?, ?, ?, ?)",
                              (app, title, model, category, todo_key, to_text(ts)))
+
+    def add_companions(self, ts, marks):
+        """marks: (프로그램, 이유 "sound"|"switch")."""
+        with self._lock, self._db:
+            self._db.executemany("INSERT OR IGNORE INTO companions VALUES (?, ?, ?)",
+                                 [(to_text(ts), app, reason) for app, reason in marks])
