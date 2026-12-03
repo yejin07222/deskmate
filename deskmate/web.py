@@ -55,6 +55,8 @@ class App:
             return 403, dict(_HEADERS), "거절".encode()
         if method == "GET" and path == "/":
             return self._reply(200, self._page())
+        if method == "GET" and path == "/decisions":
+            return self._reply(200, self._decisions())
         posts = {"/start": self._open, "/resume": self._open, "/react": self._react,
                  "/level": self._level, "/routine": self._routine,
                  "/add": self._add, "/quick": self._quick,
@@ -254,7 +256,30 @@ class App:
         return self._document(
             f"{self._now(items, current)}"
             f"{self._suggestions()}{self._offers()}<ul>{lines}</ul>{self._add_forms()}"
-            f"{self._routines()}{self._levels()}")
+            f"{self._routines()}{self._levels()}"
+            '<p><a href="/decisions">결정 기록</a></p>')
+
+    def _decisions(self):
+        """최근 결정, 개입 검토, LLM 에 넣은 것과 받은 것."""
+        def table(title, heads, rows):
+            def cells(tag, values):
+                return "".join(f"<{tag}>{html.escape('' if v is None else str(v))}</{tag}>"
+                               for v in values)
+            body = "".join(f"<tr>{cells('td', row)}</tr>" for row in rows)
+            return f"<h2>{title}</h2><table border=1><tr>{cells('th', heads)}</tr>{body}</table>"
+
+        send = {None: "-", 0: "보류", 1: "보냄"}
+        return self._document(
+            '<p><a href="/">할 일</a></p>'
+            + table("결정", ("시각", "관찰", "행동", "이유"),
+                    [(d["ts"], d["observed"], d["action"], d["reason"])
+                     for d in self.store.decisions()])
+            + table("개입 검토", ("시각", "종류", "규칙 결정", "LLM 결정", "이유", "문장"),
+                    [(r["ts"], r["kind"], r["rule_action"], send[r["llm_send"]], r["reason"],
+                      r["message"]) for r in self.store.reviews()[::-1][:50]])
+            + table("LLM 호출", ("시각", "용도", "모델", "보낸 것", "받은 것", "이유", "결과"),
+                    [(c["ts"], c["purpose"], c["model"], c["sent"], c["received"], c["reason"],
+                      c["outcome"]) for c in self.store.llm_calls()]))
 
     def _suggestions(self):
         parts = []

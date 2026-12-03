@@ -681,3 +681,12 @@ class Store:
     def reviews(self) -> list[dict]:
         """시간 순."""
         return self._rows("SELECT * FROM reviews ORDER BY ts, rowid")
+
+    def decisions(self, limit=50) -> list[dict]:
+        """최근 것부터."""
+        return self._rows("SELECT * FROM decisions ORDER BY rowid DESC LIMIT ?", (limit,))
+
+    def last_llm_error(self) -> str | None:
+        rows = self._rows("SELECT outcome FROM llm_calls WHERE outcome NOT IN ('ok', 'pending') "
+                          "ORDER BY id DESC LIMIT 1")
+        return rows[0]["outcome"] if rows else None

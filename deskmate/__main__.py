@@ -6,9 +6,11 @@ from datetime import timedelta
 
 from . import (autostart, coach, control, history, launcher, lms_sync, media, notify,
                recent_files, supervisor, todos, tray, web)
+from . import llm as llm_module
 from .canvas import CanvasClient, CanvasError
 from .config import CONFIG_PATH, PROJECT_ROOT, ConfigError, load_config
 from .envfile import load_token
+from .judge import Judge
 from .recorder import Recorder, SystemClock
 from .store import Store
 
@@ -46,12 +48,13 @@ def _run(cfg) -> int:
                        on_error=lambda e: log("audio_error", e))
     reader = media.MediaReader()  # 오류는 Sample.media_error 로 기록기가 남긴다
     probe = winapi.WindowsProbe(audio, clock, skip_title=web.PAGE_TITLE, media_reader=reader)
+    llm = llm_module.LLM(store, cfg, clock, key=_llm_key(cfg, log))
     recorder = Recorder(
-        cfg, store, probe, clock, ask=ask_study,
+        cfg, store, probe, clock, ask=ask_study, judge=Judge(store, cfg, llm=llm),
         recent=lambda: recent_files.read_recent(recent_files.default_recent_folder()))
     server = _start_web(cfg, store, clock, log, reader)
     if server is not None:  # 페이지가 없으면 알림을 눌러도 갈 곳이 없다
-        recorder.coach = _coach(cfg, store, clock, winapi, log)
+        recorder.coach = _coach(cfg, store, clock, winapi, log, recorder.judge, llm)
     open_page = None
     if server is not None:  # 서버가 없으면 같은 포트의 다른 프로그램을 열지 않는다
         open_page = lambda: _open_page(cfg, log)
@@ -86,7 +89,28 @@ def _run(cfg) -> int:
         store.close()
 
 
-def _coach(cfg, store, clock, winapi, log):
+def _llm_key(cfg, log) -> str | None:
+    """Claude API 를 고른 때만 .env 에서 키를 읽는다. 없으면 규칙만."""
+    if cfg.llm_provider != llm_module.ANTHROPIC:
+        return None
+    try:
+        return load_token(ENV_PATH, "ANTHROPIC_API_KEY")
+    except ConfigError as e:
+        log("llm_error", type(e).__name__)
+        return None
+
+
+def _llm_status(cfg, store):
+    llm = llm_module.LLM(store, cfg, SystemClock(), key=_llm_key(cfg, lambda *a: None))
+    state = "" if llm.available else " (키 없음, 규칙만)"
+    print(f"LLM: {llm.provider} · {llm.model}{state}")
+    print(f"LLM 호출: 오늘 {llm.used_today()}/{cfg.llm_daily_limit}")
+    error = store.last_llm_error()
+    if error:
+        print("마지막 LLM 오류:", error)
+
+
+def _coach(cfg, store, clock, winapi, log, judge, llm):
     lms = None
     if cfg.lms_url:
         try:
@@ -97,7 +121,7 @@ def _coach(cfg, store, clock, winapi, log):
     return coach.Coach(
         store, cfg, clock, notify=lambda message: notify.show_toast(_page_url(cfg), message),
         opener=_com_open, list_windows=lambda: winapi.list_windows(web.PAGE_TITLE),
-        lms=lms, enabled=notify.toasts_enabled)
+        lms=lms, enabled=notify.toasts_enabled, judge=judge, llm=llm)
 
 
 def _com_open(target, program=None):
@@ -170,6 +194,7 @@ def _status(cfg, store):
     print("공부 모드:", "on" if control.is_hand_study(store) else "off")
     print("페이지:", _page_url(cfg))
     print("관리 정도:", _LEVEL_NAMES[coach.level(store)])
+    _llm_status(cfg, store)
     quiet = coach.quiet_until(store)
     if quiet and quiet > now:
         print(f"조용한 시간: {quiet:%m-%d %H:%M} 까지")
