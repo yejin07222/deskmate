@@ -217,3 +217,24 @@ def test_model_saved_with_answer(data_dir, store, probe, clock, settings, model)
     watch(recorder(cfg, store, probe, clock, FakeSDK(choice("T1"))), probe, clock, VAGUE, 330)
     assert rows(data_dir, "title_cache", "model") == [(model,)]
     assert rows(data_dir, "llm_calls", "model") == [(model,)]
+
+
+def test_model_change_judges_again(data_dir, store, probe, clock):
+    """기억 키에 모델 이름이 들어간다. 되돌리면 예전 답을 다시 쓴다."""
+    add_todo(store)
+    sdk = FakeSDK(choice("study"))
+
+    def run(model):
+        cfg = config(data_dir, llm_model=model)
+        clock.advance(1800)
+        began = clock.now()
+        watch(recorder(cfg, store, probe, clock, sdk), probe, clock, VAGUE, 330)
+        return {a.category for a in store.activity_between(began, clock.now())}
+
+    assert run("fake-a:1b") == {"study"}
+    sdk.answer = choice("rest")
+    assert run("fake-b:1b") == {"rest"}
+    assert len(sdk.requests) == 2
+    assert sorted(rows(data_dir, "title_cache", "model")) == [("fake-a:1b",), ("fake-b:1b",)]
+    assert run("fake-a:1b") == {"study"}
+    assert len(sdk.requests) == 2

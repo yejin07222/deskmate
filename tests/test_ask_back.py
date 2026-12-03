@@ -197,3 +197,18 @@ def test_asks_when_confidence_low(make, store, clock, value):
     (row,) = case.asked()
     assert row["message"] == "쉬는 중인가요?"
     assert results(store, clock, VAGUE) == {("rest", None)}
+
+
+def test_my_answer_survives_model_change(make, store, probe, clock):
+    sdk = FakeSDK(choice("unknown"))
+    case = make(sdk=sdk, llm_model="fake-a:1b")
+    case.watch(VAGUE, 480)
+    (row,) = case.asked()
+    assert case.react(row["id"], "other", "study")
+
+    clock.advance(1800)
+    began = clock.now()
+    later = make(sdk=sdk, llm_model="fake-b:1b")
+    later.watch(VAGUE, 480)
+    assert {a.category for a in store.activity_between(began, clock.now())} == {"study"}
+    assert len(sdk.requests) == 1 and len(later.asked()) == 1
