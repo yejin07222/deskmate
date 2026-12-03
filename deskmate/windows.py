@@ -66,3 +66,14 @@ def visible_windows(windows, cfg, recent=()) -> list[tuple]:
             name = None
         result.append((type(window)(window.app, window.exe_path, title), name))
     return result
+
+
+# 브라우저 창 제목은 "DeskMate", "DeskMate - Whale", "DeskMate 외 페이지 2개 - … Edge" 꼴이다.
+_OWN_TITLE = re.compile(r"DeskMate(?:(?: 외 | and ).*)?"
+                        r"(?: - (?:Whale|Chrome|Google Chrome|Mozilla Firefox|.*Edge))?")
+_OWN_APPS = {"msedge.exe", "whale.exe", "chrome.exe", "firefox.exe"}
+
+
+def is_own_window(app: str, title: str) -> bool:
+    """브라우저에 띄운 DeskMate 화면인지. 같은 이름의 폴더나 편집기 창은 아니다."""
+    return app.lower() in _OWN_APPS and bool(_OWN_TITLE.fullmatch(title))

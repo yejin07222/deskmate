@@ -1,10 +1,12 @@
 """윈도우 API 호출(ctypes). parse_hotkey 는 순수 함수이고, DLL 은 부를 때 읽는다."""
 import ctypes
 import threading
+import time
 from ctypes import wintypes
 from pathlib import Path
 
 from . import tray
+from .windows import is_own_window
 from .models import Sample, Window
 
 MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, MOD_NOREPEAT = 0x1, 0x2, 0x4, 0x8, 0x4000
@@ -168,15 +170,21 @@ def _is_cloaked(hwnd) -> bool:
     return bool(cloaked.value)
 
 
-def focus_window(title: str) -> bool:
-    """제목이 정확히 같은 보이는 창을 앞으로. 없으면 False. (브라우저 탭은 제목 뒤가 더 붙는다.)"""
+def _app_window(title: str):
+    """제목이 같은 Edge 앱 창의 (user32, 핸들 | None). 같은 이름의 폴더 창은 종류가 다르다."""
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     user32.FindWindowW.argtypes, user32.FindWindowW.restype = [wintypes.LPCWSTR] * 2, wintypes.HWND
-    for name in ("IsIconic", "IsWindowVisible", "SetForegroundWindow"):
+    for name in ("IsIconic", "IsWindowVisible", "SetForegroundWindow", "GetDpiForWindow"):
         getattr(user32, name).argtypes = [wintypes.HWND]
     user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
-    hwnd = user32.FindWindowW(None, title)
-    if not hwnd or not user32.IsWindowVisible(hwnd):
+    hwnd = user32.FindWindowW("Chrome_WidgetWin_1", title)
+    return user32, hwnd if hwnd and user32.IsWindowVisible(hwnd) else None
+
+
+def focus_window(title: str) -> bool:
+    """제목이 같은 앱 창을 앞으로. 없으면 False. (브라우저 탭은 제목 뒤가 더 붙는다.)"""
+    user32, hwnd = _app_window(title)
+    if not hwnd:
         return False
     if user32.IsIconic(hwnd):
         user32.ShowWindow(hwnd, 9)  # SW_RESTORE
@@ -184,8 +192,32 @@ def focus_window(title: str) -> bool:
     return True
 
 
+def resize_window(title: str, width=360, height=600, wait_sec=5.0):
+    """새로 연 앱 창이 뜨면 크기를 맞춘다. Edge 가 이미 켜져 있으면 --window-size 를 무시한다."""
+    end = time.monotonic() + wait_sec
+    while time.monotonic() < end:
+        user32, hwnd = _app_window(title)
+        if hwnd:
+            break
+        time.sleep(0.1)
+    else:
+        return
+    user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND] + [ctypes.c_int] * 4 + [
+        wintypes.UINT]
+    user32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+    user32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+    previous = user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))  # 실제 픽셀로 다룬다
+    try:
+        scale = user32.GetDpiForWindow(hwnd) / 96
+        time.sleep(0.3)  # 창이 뜬 직후에는 Edge 가 저장해 둔 크기로 다시 바꾼다
+        user32.SetWindowPos(hwnd, None, 0, 0, round(width * scale), round(height * scale),
+                            0x0002 | 0x0004)  # 위치와 순서는 그대로
+    finally:
+        user32.SetThreadDpiAwarenessContext(previous)
+
+
 def list_windows(skip_title: str = "") -> tuple[Window, ...]:
-    """보이는 최상위 창. 도구 창, 숨은(cloaked) 창, 셸, skip_title 로 시작하는 창은 뺀다."""
+    """보이는 최상위 창. 도구 창, 숨은(cloaked) 창, 셸은 뺀다. skip_title 이 있으면 DeskMate 화면도."""
     user32, _ = _load()
     shell = user32.GetShellWindow()
     windows = []
@@ -194,7 +226,7 @@ def list_windows(skip_title: str = "") -> tuple[Window, ...]:
         if not user32.IsWindowVisible(hwnd) or hwnd == shell:
             return True
         title = _title_of(hwnd)
-        if not title or (skip_title and title.startswith(skip_title)):
+        if not title:
             return True
         if user32.GetWindowLongW(hwnd, _GWL_EXSTYLE) & _WS_EX_TOOLWINDOW or _is_cloaked(hwnd):
             return True
@@ -204,7 +236,9 @@ def list_windows(skip_title: str = "") -> tuple[Window, ...]:
             return True
         path = _path_of(_pid_of(hwnd))
         if path:
-            windows.append(Window(path.rsplit("\\", 1)[-1].lower(), path, title))
+            app = path.rsplit("\\", 1)[-1].lower()
+            if not (skip_title and is_own_window(app, title)):
+                windows.append(Window(app, path, title))
         return True
 
     user32.EnumWindows(user32.enum_proc(visit), 0)

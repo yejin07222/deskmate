@@ -157,7 +157,7 @@ def _open_page(cfg, log):
 
         comtypes.CoInitialize()  # os.startfile 이 쓰는 셸 확장용
         appwindow.show(_page_url(cfg), web.PAGE_TITLE, focus=winapi.focus_window,
-                       fallback=launcher.os_open)
+                       fallback=launcher.os_open, resize=winapi.resize_window)
     except OSError as e:
         log("open_page_error", type(e).__name__)
 

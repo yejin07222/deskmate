@@ -72,5 +72,5 @@ def _hash(text):
 
 
 POLICY = (f"default-src 'none'; script-src 'sha256-{_hash(SCRIPT)}'; "
-          f"style-src 'sha256-{_hash(STYLE)}'; font-src 'self'; connect-src 'self'; "
+          f"style-src 'sha256-{_hash(STYLE)}'; font-src 'self'; img-src 'self'; connect-src 'self'; "
           "form-action 'self'; frame-ancestors 'none'")

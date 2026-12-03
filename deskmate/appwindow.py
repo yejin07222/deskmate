@@ -15,12 +15,14 @@ def edge_path() -> str | None:
     return None
 
 
-def show(url, title, *, focus, run=subprocess.Popen, fallback, edge=edge_path):
+def show(url, title, *, focus, run=subprocess.Popen, fallback, edge=edge_path,
+         resize=lambda title: None):
     """열려 있으면 앞으로 가져오고, 아니면 연다. Edge 가 없으면 기본 브라우저."""
     if focus(title):
         return
     path = edge()
     if path:
         run([path, f"--app={url}", f"--window-size={SIZE}"])
+        resize(title)
     else:
         fallback(url)

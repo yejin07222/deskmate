@@ -3,6 +3,7 @@ import hashlib
 import html
 import json
 import os
+import re
 import secrets
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -14,7 +15,12 @@ from .config import CONFIG_PATH, PROJECT_ROOT, WEEKDAYS
 from .privacy import has_excluded_word
 from .store import from_text, to_text
 
-PAGE_TITLE = "DeskMate 할 일"
+PAGE_TITLE = "DeskMate"
+# 과목 이름에서 화면에만 떼는 것: 앞의 "학기코드 (캠퍼스)", "(영강)", 영어 이름 괄호, "-00분반"
+_TERM = re.compile(r"^\s*\d{3}[A-Z]\s*(\([^)]*\))?")
+_SECTION = re.compile(r"\s*-\s*\d+\s*분반\s*$")
+_ENGLISH = re.compile(r"\s*\((?![IVX]+\))(?=[^()]*[A-Za-z])"
+                      r"(?:[\x20-\x27\x2a-\x7e]|\([\x20-\x27\x2a-\x7e]*\))*\)")
 MAX_BODY = 4096
 QUICK_TITLE = "그냥 공부"
 _BUTTONS = (("start", "지금 시작"), ("later", "30분 뒤에"), ("rest", "지금은 쉴래"),
@@ -32,6 +38,13 @@ _HEADERS = {
 }
 _FONT = PROJECT_ROOT / "assets" / "fonts" / "neodgm.woff2"
 _FONT_LICENSE = PROJECT_ROOT / "assets" / "fonts" / "LICENSE.txt"
+_FAVICON = PROJECT_ROOT / "assets" / "icons" / "tray_rec.ico"
+
+
+def short_course(name: str) -> str:
+    """화면에 보일 짧은 과목 이름. 다 떼어 남는 게 없으면 그대로."""
+    short = _SECTION.sub("", _TERM.sub("", name)).replace("(영강)", "")
+    return _ENGLISH.sub("", short).strip() or name
 
 
 class App:
@@ -62,6 +75,8 @@ class App:
             return self._reply(200, pages[path]())
         if method == "GET" and path == "/state":
             return 200, {**_HEADERS, "Content-Type": "text/plain"}, self._state().encode()
+        if method == "GET" and path == "/favicon.ico":
+            return 200, {**_HEADERS, "Content-Type": "image/x-icon"}, _FAVICON.read_bytes()
         if method == "GET" and path == "/font":
             return 200, {**_HEADERS, "Content-Type": "font/woff2"}, _FONT.read_bytes()
         posts = {"/start": self._open, "/resume": self._open, "/react": self._react,
@@ -217,7 +232,8 @@ class App:
         data = f' data-state="{state}"' if state else ""
         return ('<!doctype html><html lang="ko"><meta charset="utf-8">'
                 '<meta name="viewport" content="width=device-width">'
-                f"<title>{PAGE_TITLE}</title><style>{page.STYLE}</style><body{data}>"
+                f'<title>{PAGE_TITLE}</title><link rel="icon" href="/favicon.ico">'
+                f"<style>{page.STYLE}</style><body{data}>"
                 '<header><h1>DeskMate</h1><a href="/settings" aria-label="설정">⚙</a></header>'
                 f"{body}<script>{page.SCRIPT}</script></body></html>")
 
@@ -230,8 +246,9 @@ class App:
                 f"<button{attrs}>{label}</button></form>")
 
     def _add_forms(self):
-        options = "".join(f'<option value="{name}">{name}</option>'
-                          for name in map(html.escape, self.store.course_names()))
+        options = "".join(
+            f'<option value="{html.escape(name)}">{html.escape(short_course(name))}</option>'
+            for name in self.store.course_names())
         add = ('<label>제목 <input name="title" required maxlength="200"></label>'
                '<label>마감 <input type="date" name="date"></label>'
                '<input type="time" name="time" aria-label="마감 시각">'
@@ -299,15 +316,15 @@ class App:
             left = "D-day" if days == 0 else f"D-{days}" if days > 0 else f"D+{-days}"
             if todo.due - now < timedelta(days=1):
                 urgent = ' class="urgent"'
-            notes.append(f"<span{urgent}>{left}</span> {todo.due:%m-%d %H:%M}")
+            notes.append(f"<span{urgent}>{left}</span>")
         if todo.course:
-            notes.append(html.escape(todo.course))
+            notes.append(html.escape(short_course(todo.course)))
         if todo.key.startswith("my:") and todo.kind != todos.TEMP:
             notes.append("직접 추가")
         marker = "▶ " if todo.key == current else ""
         tag = " [임시]" if todo.kind == todos.TEMP else ""
         week_total = ""
-        if spent:
+        if spent and spent[2] >= 60:  # 1분이 안 되면 둘 다 "0분"
             _, week, total = spent
             week_total = (f"<small>이번 주 {totals.duration(week)} · "
                           f"총 {totals.duration(total)}</small>")
@@ -329,8 +346,10 @@ class App:
         if control.is_paused(self.store):
             return "일시정지 중"
         last = self.store.activity_between(now - timedelta(minutes=1), now)
-        category = last[-1].category if last else None
-        return {"rest": "쉬는 중", "away": "자리 비움", "study": "공부 중"}.get(category, "")
+        if not last:
+            return "기록 없음"
+        return {"rest": "쉬는 중", "away": "자리 비움", "study": "공부 중",
+                "task": "할 일 하는 중"}.get(last[-1].category, "기록 제외")
 
     def _timer(self, todo, spent):
         """맨 위 칸: 지금 하는 일, 없으면 공부 시간."""
@@ -351,7 +370,7 @@ class App:
                    f"{n * self.cfg.interval_sec // 60 % 60:02d}" for n in ticks]
         status = self._status_text()
         return ('<p class="now">지금 하는 일 없음</p>'
-                + (f"<p>{status}</p>" if status else "")
+                + f"<p>{status}</p>"
                 + '<p class="clock">00:00:00</p>'
                 f'<p class="sub">오늘 {studied[0]} · 이번 주 {studied[1]}</p>')
 
