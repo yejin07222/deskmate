@@ -86,12 +86,19 @@ CREATE TABLE IF NOT EXISTS title_cache(
 CREATE TABLE IF NOT EXISTS reviews(
     ts TEXT NOT NULL, kind TEXT NOT NULL, target TEXT, rule_action TEXT NOT NULL,
     llm_send INTEGER, reason TEXT, message TEXT, suggestion_id INTEGER);
+CREATE TABLE IF NOT EXISTS labels(
+    ts TEXT PRIMARY KEY, stratum TEXT NOT NULL, weight REAL NOT NULL,
+    category TEXT, todo_key TEXT, labeled_ts TEXT);
+CREATE TABLE IF NOT EXISTS eval_answers(
+    ts TEXT NOT NULL, model TEXT NOT NULL, category TEXT, todo_key TEXT,
+    PRIMARY KEY(ts, model));
 """
 TABLES = ("records", "audio", "events", "state", "idle_questions", "activity", "task_files",
           "window_spans", "files",
           "launches", "launch_items", "resume_offers", "web_tabs",
           "decisions", "suggestions", "routines",
-          "judgments", "companions", "llm_calls", "title_answers", "title_cache", "reviews")
+          "judgments", "companions", "llm_calls", "title_answers", "title_cache", "reviews",
+          "labels", "eval_answers")
 # 앞뒤나 LLM 으로 정한 틱은 작업 환경(20)에 쓰지 않는다.
 _NOT_GUESSED = ("ts NOT IN (SELECT ts FROM judgments WHERE source IN ('llm', 'neighbor'))")
 # 할 일과 LMS 내용. 기본 wipe 는 남기고 wipe --all 만 지운다.
@@ -690,3 +697,27 @@ class Store:
         rows = self._rows("SELECT outcome FROM llm_calls WHERE outcome NOT IN ('ok', 'pending') "
                           "ORDER BY id DESC LIMIT 1")
         return rows[0]["outcome"] if rows else None
+
+    def judged_all(self) -> list[dict]:
+        return self._rows(
+            "SELECT r.ts, r.app, r.title, r.presence, a.category, a.todo_key, a.file, "
+            "j.rules_category, j.rules_todo_key, j.vague "
+            "FROM judgments j JOIN records r ON r.ts = j.ts JOIN activity a ON a.ts = j.ts "
+            "ORDER BY j.ts")
+
+    def labels(self) -> list[dict]:
+        """뽑은 순서."""
+        return self._rows("SELECT ts, stratum, weight, category, todo_key FROM labels "
+                          "ORDER BY rowid")
+
+    def add_labels(self, rows):
+        """rows: (ts, 칸, 가중치)."""
+        with self._lock, self._db:
+            self._db.executemany(
+                "INSERT OR IGNORE INTO labels (ts, stratum, weight) VALUES (?, ?, ?)", rows)
+
+    def set_label(self, ts, category, todo_key, labeled_ts):
+        with self._lock, self._db:
+            self._db.execute(
+                "UPDATE labels SET category = ?, todo_key = ?, labeled_ts = ? WHERE ts = ?",
+                (category, todo_key, labeled_ts, ts))

@@ -4,13 +4,15 @@ import hashlib
 import html
 import json
 import secrets
+from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs
 
-from . import (coach, control, decide, environment, judge, launcher, resume, routine,
-               session, todos)
+from . import (coach, control, decide, environment, judge, labels, launcher, resume,
+               routine, session, todos)
 from .config import WEEKDAYS
-from .store import from_text
+from .privacy import has_excluded_word
+from .store import from_text, to_text
 
 PAGE_TITLE = "DeskMate 할 일"
 MAX_BODY = 4096
@@ -57,10 +59,13 @@ class App:
             return self._reply(200, self._page())
         if method == "GET" and path == "/decisions":
             return self._reply(200, self._decisions())
+        if method == "GET" and path == "/label":
+            return self._reply(200, self._label_page())
         posts = {"/start": self._open, "/resume": self._open, "/react": self._react,
                  "/level": self._level, "/routine": self._routine,
                  "/add": self._add, "/quick": self._quick,
-                 "/finish": self._finish, "/study_off": self._study_off}
+                 "/finish": self._finish, "/study_off": self._study_off,
+                 "/label": self._label, "/label/sample": self._label_sample}
         if method != "POST" or path not in posts:
             return self._reply(404, "없음")
 
@@ -76,7 +81,8 @@ class App:
         except Exception as e:  # 문구에는 경로나 제목이 섞일 수 있어 종류만 남긴다
             self.store.add_event(self.clock.now(), "web_error", type(e).__name__)
             return self._reply(500, f"처리하지 못했어요 (오류: {type(e).__name__})")
-        return refused or (303, {**_HEADERS, "Location": "/"}, b"")
+        back = "/label" if path.startswith("/label") else "/"
+        return refused or (303, {**_HEADERS, "Location": back}, b"")
 
     def _open(self, path, fields, now):
         # 요청에서는 할 일 key 만 받는다. 열 대상은 저장된 기록에서 정한다.
@@ -257,7 +263,7 @@ class App:
             f"{self._now(items, current)}"
             f"{self._suggestions()}{self._offers()}<ul>{lines}</ul>{self._add_forms()}"
             f"{self._routines()}{self._levels()}"
-            '<p><a href="/decisions">결정 기록</a></p>')
+            '<p><a href="/decisions">결정 기록</a> · <a href="/label">정답 붙이기</a></p>')
 
     def _decisions(self):
         """최근 결정, 개입 검토, LLM 에 넣은 것과 받은 것."""
@@ -280,6 +286,67 @@ class App:
             + table("LLM 호출", ("시각", "용도", "모델", "보낸 것", "받은 것", "이유", "결과"),
                     [(c["ts"], c["purpose"], c["model"], c["sent"], c["received"], c["reason"],
                       c["outcome"]) for c in self.store.llm_calls()]))
+
+    def _label_sample(self, path, fields, now):
+        if not labels.make_sample(self.store, self.cfg, now):
+            return self._reply(409, f"아직 {labels.SIZE}개를 뽑을 만큼 기록이 없어요.")
+
+    def _label(self, path, fields, now):
+        ts, choice = fields.get("ts", ""), fields.get("choice", "")
+        if not labels.answer(self.store, self.cfg, ts, choice, now):
+            return self._reply(400, "고를 수 없는 답")
+
+    def _label_page(self):
+        """하나씩 보여준다. 시스템의 분류는 보이지 않는다."""
+        items = labels.items(self.store)
+        home = '<p><a href="/">할 일</a></p>'
+        if not items:
+            return self._document(
+                f"{home}<p>기록에서 {labels.SIZE}개를 뽑아 정답을 붙입니다.</p>"
+                f"{self._form('/label/sample', '표본 만들기')}")
+        done = [i for i in items if i["category"] not in (None, labels.SKIP)]
+        todo = next((i for i in items if i["category"] is None), None)
+        previous = None
+        for item in items:
+            if item is todo:
+                break
+            previous = item
+        body = f"{home}<p>{len(done)} / {labels.SIZE}</p>"
+        body += self._label_item(todo) if todo else "<p>모두 붙였어요.</p>"
+        if previous:
+            body += f"<h2>직전 답 고치기</h2>{self._label_item(previous)}"
+        return self._document(body)
+
+    def _label_item(self, item):
+        ts = from_text(item["ts"])
+        span = timedelta(minutes=2)
+        records = self.store.records_between(ts - span, ts + span)
+
+        def hidden(record):
+            return any(has_excluded_word(t, self.cfg.exclude_words)
+                       for t in (record.app, record.title))
+
+        def line(record):
+            text = f"{record.ts:%H:%M:%S} {record.app} · {record.title or ''}"
+            sound = ", ".join(a.app for a in record.audio)
+            return html.escape(text + (f" (소리: {sound})" if sound else ""))
+
+        around, last = [], None
+        for record in records:
+            key = (record.app, record.title, record.audio)
+            if key != last and not hidden(record) and not any(
+                    has_excluded_word(a.app, self.cfg.exclude_words) for a in record.audio):
+                around.append(f"<li>{line(record)}</li>")
+            last = key
+        now = next((r for r in records if to_text(r.ts) == item["ts"]), None)
+        front = line(now) if now and not hidden(now) else "(볼 수 없음: 모르겠음을 고르세요)"
+        choices = [(t.key, t.title) for t in labels.todos_at(self.store, ts)]
+        choices += [("study", "공부"), ("rest", "휴식"), ("away", "자리 비움"),
+                    (labels.SKIP, "모르겠음")]
+        buttons = "".join(self._form("/label", html.escape(name), ts=item["ts"], choice=value)
+                          for value, name in choices)
+        return (f"<p><strong>{ts:%m-%d} {front}</strong></p>"
+                f"<ul>{''.join(around)}</ul>{buttons}")
 
     def _suggestions(self):
         parts = []
