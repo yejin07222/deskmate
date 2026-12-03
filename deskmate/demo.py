@@ -33,8 +33,9 @@ COURSES = ((1, "가짜물리"), (2, "가짜글쓰기"))
 # (번호, 과목, 이름, 오늘부터 마감까지 일수)
 ASSIGNMENTS = ((101, 1, REPORT, 9), (102, 2, "가짜 독후감 초안", 12), (103, 1, "가짜 문제풀이 묶음", 16))
 # (시, 길이 분, 장면, 평일만)
-DAY = ((9, 15, "vocab", False), (13, 15, "news", True), (16, 12, "diary", False),
-       (19, 30, "task", False), (21, 20, "video", False))
+# 정답 표본 200개를 뽑을 수 있을 만큼 길게 둔다.
+DAY = ((9, 25, "vocab", False), (13, 25, "news", True), (16, 22, "diary", False),
+       (19, 50, "task", False), (21, 40, "video", False))
 
 
 class DemoClock:
