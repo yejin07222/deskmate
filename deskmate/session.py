@@ -3,7 +3,7 @@ import json
 from datetime import timedelta
 
 from .classify import classify, named_todos
-from .models import AWAY, Activity
+from .models import AWAY, OWN, Activity
 from .store import from_text, to_text
 from .todos import TEMP, list_todos
 from .windows import file_name
@@ -91,6 +91,18 @@ def _follow(auto, cfg, ts, todo_key):
     return None
 
 
+def _hold(auto, blocks, ts):
+    """건너뛰는 틱만큼 이어지는 구간과 막힘의 마지막 시각을 민다."""
+    if not auto.get("seen"):
+        return
+    passed = ts - from_text(auto["seen"])
+    auto["seen"] = to_text(ts)
+    for run in auto.get("runs", {}).values():
+        run[1] = to_text(from_text(run[1]) + passed)
+    for block in blocks.values():
+        block[1] = to_text(from_text(block[1]) + passed)
+
+
 def process(store, cfg, records, name_of=lambda app, title: file_name(title)) -> list[Activity]:
     """기록(시간 순)을 분류해 저장한다. 시작한 일의 상태도 함께 갱신한다."""
     with store.locked():
@@ -114,6 +126,14 @@ def process(store, cfg, records, name_of=lambda app, title: file_name(title)) ->
         activities = []
         for record in records:
             # 시작을 누르기 전의 빈칸 채우기 행은 시작한 일과 상관없다.
+            if record.reason == OWN and record.presence != AWAY:
+                # DeskMate 화면: 분류하지 않고 하던 일, 휴식, 이어지는 구간을 그대로 둔다.
+                activities.append(Activity(record.ts, None, None, 1))
+                if key and record.ts >= from_text(since):
+                    last = to_text(record.ts)
+                else:
+                    _hold(auto, blocks, record.ts)
+                continue
             active = key if key and record.ts >= from_text(since) else None
             if active and _seconds(record.ts, last) - cfg.interval_sec > BREAK_LIMIT_SEC:
                 key = active = None  # 일시정지나 기록기 꺼짐

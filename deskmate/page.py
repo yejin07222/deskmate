@@ -12,7 +12,7 @@ THEMES = {name: (label, dict(zip(_KEYS, colors.split()))) for name, label, color
                           "#d9dbd7 #e6e7e3 #3a3a38 #3a3a38 #8a3f38"),
     ("lime", "블랙+라임", "#232323 #e4e4e2 #a5a5a1 #0d0d0d #e4e4e2 #a9b27c #1c1c1b #30332a "
                           "#3a3a38 #2d2d2c #77776f #000000 #ff9a8f"),
-    ("cream", "크림", "#fffaf3 #302c29 #87796c #8a7563 #fffaf3 #e0894a #ffffff #f8ead9 "
+    ("cream", "크림", "#fffaf3 #302c29 #87796c #8a7563 #fffaf3 #b06026 #ffffff #f8ead9 "
                       "#f0e4d6 #fbf1e5 #4a3d33 #4a3d33 #a3362b"))}
 
 

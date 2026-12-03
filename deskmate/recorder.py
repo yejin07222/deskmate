@@ -6,12 +6,18 @@ from datetime import datetime, timedelta
 from . import companion, control, history, idle_review, resume, routine, session
 from .models import ACTIVE, AWAY, EXCLUDED, KST, OWN, READING, AudioSource, Record
 from .presence import decide_presence
+from .store import from_text
 from .privacy import WEB_BROWSERS, has_excluded_word, redact_title
 from .recent_files import Resolver
 from .todos import list_todos
 from .windows import is_own_window, visible_windows, window_file
 
 CRASH_EXIT_CODE = 1
+
+
+def _own(record) -> bool:
+    """DeskMate 화면이 맨 앞이던 틱. 입력이 없던 것은 앱이 빈 "자리 비움"이다."""
+    return record.reason == OWN or (not record.app and record.reason == "idle_away")
 
 
 class SystemClock:
@@ -52,17 +58,18 @@ class Recorder:
         hand_study = control.is_hand_study(self.store)
         filled = self._fill_gap(sample.ts, hand_study)
 
-        # DeskMate 화면을 보는 시간도 같게 처리한다. reason 은 화면의 지금 상태가 건너뛰는 데 쓴다.
-        own = is_own_window(sample.app, sample.title or "")
-        if own or self._is_excluded(sample):
+        if self._is_excluded(sample):
             # 시각만 남긴다. 앱, 제목, 소리, 걸린 단어는 저장하지 않는다.
-            record = Record(sample.ts, "", None, EXCLUDED, OWN if own else EXCLUDED)
+            record = Record(sample.ts, "", None, EXCLUDED, EXCLUDED)
             self.store.insert_records([record])
             self._last_ts = sample.ts
             # 제외 틱에는 열린 창을 알 수 없으므로 묻지 않는다.
             self._observe(filled + [record], self._interpret(filled + [record]))
             self._run_coach()
             return record
+
+        if is_own_window(sample.app, sample.title or ""):
+            return self._tick_own(sample, hand_study, filled)
 
         exclude = self.cfg.exclude_apps
         # 공부 자료 판단은 제외 앱의 제목을 지우기 전에 한다. 제목은 저장되지 않는다.
@@ -87,6 +94,26 @@ class Recorder:
 
         self._resolve_urls(sample.ts)
 
+        if self.ask is not None and presence == ACTIVE:
+            self._review_idle(sample.ts)
+        self._run_coach()
+        return record
+
+    def _tick_own(self, sample, hand_study, filled) -> Record:
+        """DeskMate 화면이 맨 앞: 프로그램·제목·소리는 남기지 않고 흐름은 잇는다.
+
+        입력이 없으면 보통의 자리 비움이다. 열린 창 추적은 계속한다 ("시작"은 늘 여기서 누른다).
+        """
+        presence, reason = decide_presence(sample, self.cfg, hand_study)
+        record = Record(sample.ts, "", None, presence, reason if presence == AWAY else OWN)
+        self.store.insert_records([record])
+        self._last_ts = sample.ts
+        self._refresh_recent()
+        activities = self._interpret(filled + [record])
+        self._track(sample)
+        for found in self._observe(filled + [record], activities):
+            self._offer_resume(*found, sample, in_window=record.reason == OWN)
+        self._resolve_urls(sample.ts)
         if self.ask is not None and presence == ACTIVE:
             self._review_idle(sample.ts)
         self._run_coach()
@@ -135,8 +162,15 @@ class Recorder:
         activities = session.process(self.store, self.cfg, records, name_of)
         if self.judge is not None:
             try:
-                activities = self.judge.apply(records, activities)
-                companion.observe(self.store, self.cfg, records[-1])
+                # DeskMate 화면의 틱은 판단, 정답 표본, 작업 동반에 넣지 않는다.
+                seen = [i for i, r in enumerate(records) if not _own(r)]
+                if seen:
+                    judged = self.judge.apply([records[i] for i in seen],
+                                              [activities[i] for i in seen])
+                    for i, activity in zip(seen, judged):
+                        activities[i] = activity
+                if not _own(records[-1]):
+                    companion.observe(self.store, self.cfg, records[-1])
             except Exception as e:  # 판단이 실패해도 규칙 결과로 기록은 계속한다
                 self._log_once("judge_error", e)
         return activities
@@ -195,11 +229,18 @@ class Recorder:
         found = [self._resume.observe(r, a, todos) for r, a in zip(records, activities)]
         return [f for f in found if f]
 
-    def _offer_resume(self, key, break_start, sample):
+    def _offer_resume(self, key, break_start, sample, in_window=False):
+        """in_window: DeskMate 를 보며 돌아옴. 알리지 않고 창에만 띄운다."""
         todo = next((t for t in list_todos(self.store, include_done=True) if t.key == key), None)
         if todo is None or todo.done or todo.submitted:
             return
+        if any(r["todo_key"] == key and from_text(r["ts"]) >= break_start
+               for r in self.store.launches()):
+            return  # 쉬기 시작한 뒤 이미 "시작"·"이어하기"를 눌렀다
         if not resume.targets(self.store, self.cfg, key, break_start, sample.windows):
+            return
+        if in_window:
+            self.store.add_resume_offer(break_start, key, sample.ts)
             return
         if self.coach is not None:  # 보낼지는 coach 가 정한다
             self._background("coach_error", self.coach.offer_resume, key, break_start, sample.ts)

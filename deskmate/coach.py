@@ -9,7 +9,7 @@ from . import control, decide, launcher, lms_sync, resume, review, routine, sess
 from .classify import REST, STUDY, TASK
 from .decide import ASK, NONE, OPEN
 from .judge import open_todos, title_key
-from .models import ACTIVE, AWAY, EXCLUDED
+from .models import ACTIVE, AWAY, EXCLUDED, OWN
 from .privacy import WEB_BROWSERS, has_excluded_word
 from .sanitize import blocked
 from .store import from_text, to_text
@@ -231,12 +231,20 @@ class Coach:
         record = records[-1] if records else None
         activity = activities[-1] if activities and activities[-1].ts >= recent else None
 
-        rest_sec, later = 0, None
+        # DeskMate 화면의 틱은 앞뒤가 휴식이면 휴식에 이어 센다.
+        own = {r.ts for r in store.records_between(now - timedelta(hours=12), now)
+               if r.reason == OWN}
+        rest_sec, held, later = 0, 0, None
         for item in reversed(activities if activity else []):
-            if item.category != REST or (
-                    later and (later - item.ts).total_seconds() > 3 * cfg.interval_sec):
+            if later and (later - item.ts).total_seconds() > 3 * cfg.interval_sec:
                 break
-            rest_sec, later = rest_sec + cfg.interval_sec, item.ts
+            if item.ts in own:
+                held += cfg.interval_sec
+            elif item.category == REST:
+                rest_sec, held = rest_sec + held + cfg.interval_sec, 0
+            else:
+                break
+            later = item.ts
 
         todos = todos_for(store, cfg)
         doing = set()
@@ -267,7 +275,8 @@ class Coach:
             presence=record.presence if record else AWAY,
             hand_study=control.is_hand_study(store), rest_sec=rest_sec,
             started_at=from_text(started) if started else None,
-            excluded=bool(record) and record.presence == EXCLUDED,
+            # DeskMate 화면을 보는 동안에도 제안을 보내지 않는다.
+            excluded=bool(record) and (record.presence == EXCLUDED or record.reason == OWN),
             quiet_until=quiet_until(store), past=past,
             routines=tuple(routines_for(store, cfg)), doing=frozenset(doing),
             resume=(returned[0], (now - returned[1]).total_seconds()) if returned else None)

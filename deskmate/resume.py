@@ -1,7 +1,7 @@
 """이어하기 (요구사항 51): 물을 때를 판단하고, 수락하면 닫힌 것만 연다."""
 from . import env_remove, environment, launcher
 from .classify import REST, STUDY, TASK, normalize
-from .models import ACTIVE, AWAY
+from .models import ACTIVE, AWAY, OWN
 
 MIN_WORK_SEC = 300
 MIN_BREAK_SEC = 300
@@ -32,6 +32,8 @@ class Tracker:
                 and (record.ts - self.last_ts).total_seconds() > RESET_GAP_SEC + self.interval):
             self._reset(None)
         self.last_ts = record.ts
+        if record.reason == OWN:
+            return self._observe_own(record)
         category = activity.category
         if category is None:
             return None
@@ -64,6 +66,20 @@ class Tracker:
             self.work += self.interval
         elif self.rest < MIN_BREAK_SEC:
             self._end_break()
+        return found
+
+    def _observe_own(self, record):
+        """DeskMate 화면에 입력한 틱. 휴식은 이어 세고, 자리 비움 뒤의 첫 입력이면 돌아온 것."""
+        if not self.rest:
+            return None
+        if not self.after_away:
+            self.rest += self.interval
+            return None
+        if (record.presence != ACTIVE or self.rest < MIN_BREAK_SEC
+                or self.work < MIN_WORK_SEC):
+            return None
+        found = (self.key, self.break_start)
+        self._reset(self.key)
         return found
 
     def _same_course(self, title, todos):
