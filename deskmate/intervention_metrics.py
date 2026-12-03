@@ -62,7 +62,9 @@ def review_outcomes(store, interval_sec=5) -> dict:
     """막은 수와 보낸 수, 각각 실제로 한 비율. 마감 위험은 세지 않는다."""
     result = {}
     for name, value in (("blocked", 0), ("sent", 1)):
-        rows = [r for r in store.reviews() if r["kind"] != "risk" and r["llm_send"] == value]
+        rows = [r for r in store.reviews() if r["kind"] != "risk" and r["llm_send"] == value
+                # 보내기로 했지만 직전 확인에 걸린 것은 보낸 것이 아니다.
+                and not (value and r["suggestion_id"] is None)]
         done = sum(_did(store, r, interval_sec) for r in rows)
         result[name] = len(rows)
         result[f"{name}_done"] = done / len(rows) if rows else None

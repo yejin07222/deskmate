@@ -260,7 +260,7 @@ class Coach:
             if r["llm_send"] == 0 and now - from_text(r["ts"]) < review.HOLD)
 
         return decide.Context(
-            held=held, ask=ask, now=now, cfg=cfg, level=level(store), todos=tuple(todos),
+            held=held, ask=ask, now=now, paused=control.is_paused(store), cfg=cfg, level=level(store), todos=tuple(todos),
             spent={t.key: len(store.task_ticks(t.key, now)) * cfg.interval_sec for t in todos},
             category=activity.category if activity else None,
             # 최근 기록이 없으면 앞에 있는지 알 수 없다.
@@ -317,13 +317,24 @@ class Coach:
         context, choice = self._choose(now, returned)
         number, action, reason = None, choice.action, choice.reason
         if choice.action != NONE:
+            self._called_llm = False
             reviewed = self._review(context, choice)
+            late = None
+            if self._called_llm:  # 실패해도 제한 시간까지 기다렸을 수 있다.
+                # 기다리는 동안 상황이 바뀌었을 수 있어 새로 읽는다.
+                context = self._context(self.clock.now(), returned)
+                now = context.now
+                late = decide.blocked_now(context)
             if reviewed is not None and reviewed["send"] is False:
                 self.store.add_review(now, choice.kind, choice.target, choice.action, False,
                                       reviewed["reason"], reviewed["message"])
                 action, reason = NONE, f"LLM 검토: 보류 ({choice.reason})"
-            elif control.is_paused(self.store):  # LLM 을 기다리는 동안 멈췄다
-                action, reason = NONE, "일시정지"
+            elif late:
+                action, reason = NONE, f"보내기 직전: {late} ({choice.reason})"
+                if reviewed is not None:  # LLM 결정은 남긴다. 보낸 제안은 없다.
+                    self.store.add_review(
+                        now, choice.kind, choice.target, choice.action, reviewed["send"],
+                        reviewed["reason"], reviewed["message"])
             else:
                 number = self._send(context, choice, returned, reviewed)
         observed = {"category": context.category, "presence": context.presence,
@@ -349,6 +360,7 @@ class Coach:
         if choice.requested and not risk:
             return None
         name = self._name(context, choice)
+        self._called_llm = True
         answer = self.llm.ask(
             "message" if risk else "review",
             review.payload(self.cfg, context, choice, name),

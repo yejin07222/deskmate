@@ -330,6 +330,11 @@ def _blocked(ctx) -> str | None:
     return None
 
 
+def blocked_now(ctx) -> str | None:
+    """이미 고른 알림을 지금 보내면 안 되는 이유. 보내기 직전에 다시 확인할 때 쓴다."""
+    return _blocked(ctx)
+
+
 def recent_count(ctx) -> int:
     return sum(p.delivery == "sent" and ctx.now - p.ts < timedelta(hours=1) for p in ctx.past)
 
