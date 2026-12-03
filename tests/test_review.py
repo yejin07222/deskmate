@@ -244,3 +244,30 @@ def test_not_sent_after_review_not_counted_as_sent(make, store, clock, data_dir)
     assert rows(data_dir, "reviews", "llm_send, suggestion_id") == [(1, None)]
     got = review_outcomes(store)
     assert (got["sent"], got["blocked"]) == (0, 0)
+
+
+def test_ask_back_not_rechecked_with_moving_clock(store, data_dir, probe, clock):
+    """실제 시계는 늘 흐른다. LLM 을 부르지 않은 되묻기("공부" 추측)는 그대로 보낸다."""
+    from deskmate import coach
+
+    from stage3 import add_todo, front
+    from stage6 import LECTURE, APP, make_recorder
+
+    class Moving:
+        def now(self):
+            clock.advance(0.001)
+            return clock.now()
+
+    add_todo(store)
+    cfg = config(data_dir)
+    recorder = make_recorder(cfg, store, probe, clock)
+    alerts = Alerts()
+    teller = coach.Coach(store, cfg, Moving(), notify=alerts, opener=Opener(),
+                         judge=recorder.judge,
+                         llm=make_llm(store, cfg, clock, FakeSDK()))
+    front(probe, APP, LECTURE)
+    for _ in range(36):
+        recorder.tick()
+        teller.tick()
+        clock.advance(5)
+    assert alerts.sent == ["공부 중인가요?"]
