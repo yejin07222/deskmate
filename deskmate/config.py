@@ -57,6 +57,7 @@ class Config:
     ollama_keep_alive: str = "30s"  # 답한 뒤 모델을 메모리에 두는 시간. "0" 은 바로 내림
     llm_daily_limit: int = 100
     ask_daily_limit: int = 5
+    mcp_write_tools: bool = True  # MCP 의 할 일 추가·시작
 
 
 WEEKDAYS = "월화수목금토일"
@@ -100,7 +101,10 @@ _STRINGS = {"llm_provider": lambda v: v in ("ollama", "anthropic"),
 
 
 def _convert(key, value, default):
-    if key == "data_dir":
+    if isinstance(default, bool):  # int 검사보다 먼저
+        if isinstance(value, bool):
+            return value
+    elif key == "data_dir":
         if isinstance(value, str) and value:
             return PROJECT_ROOT / value  # 절대 경로면 그대로 유지된다
     elif isinstance(default, tuple):

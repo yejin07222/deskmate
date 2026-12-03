@@ -187,6 +187,22 @@ def _start_web(cfg, store, clock, log, reader):
     return server
 
 
+def _mcp(cfg, store) -> int:
+    """stdio MCP 서버. 표준 출력은 MCP 메시지에만 쓴다."""
+    # _start_web 과 같은 이유로 메인 스레드에서 먼저 불러온다.
+    import comtypes  # noqa: F401
+
+    from . import mcp_server, winapi
+
+    clock = SystemClock()
+    server = mcp_server.build(
+        store, cfg, clock, _com_open, lambda: winapi.list_windows(web.PAGE_TITLE),
+        resolve=lambda: history.resolve(store, cfg, clock.now()),
+        playing=media.MediaReader().sessions)
+    server.run("stdio")
+    return 0
+
+
 def _status(cfg, store):
     now = SystemClock().now()
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -309,7 +325,7 @@ def _parser():
     parser = argparse.ArgumentParser(prog="deskmate")
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("run", "supervise", "status", "pause", "resume", "stop",
-                 "install-autostart", "uninstall-autostart", "autostart-status", "sync"):
+                 "install-autostart", "uninstall-autostart", "autostart-status", "sync", "mcp"):
         commands.add_parser(name)
     commands.add_parser("hand-study").add_argument("mode", choices=("on", "off"))
     score = commands.add_parser("eval", help="합격 기준 1~5 계산")
@@ -364,7 +380,7 @@ def main(argv=None) -> int:
     try:
         cfg = load_config(CONFIG_PATH)
     except ConfigError as e:
-        print(e)
+        print(e, file=sys.stderr if args.command == "mcp" else sys.stdout)
         return 2
     if args.command == "run":
         return _run(cfg)
@@ -389,6 +405,8 @@ def main(argv=None) -> int:
         elif args.command == "stop":
             control.request_stop(store)
             print("중지를 요청했습니다.")
+        elif args.command == "mcp":
+            return _mcp(cfg, store)
         elif args.command == "sync":
             return _sync(cfg, store)
         elif args.command == "todo":

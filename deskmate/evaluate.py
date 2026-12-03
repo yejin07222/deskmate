@@ -93,7 +93,7 @@ def _finished(store, row, now) -> bool:
 def _environment(store, now) -> dict:
     automatic = {s["launch_id"] for s in store.suggestions() if s["action"] == "open"}
     found = [launch_metrics.measure(store, r["id"]) for r in store.launches()
-             if r["source"] != "resume" and r["id"] not in automatic
+             if r["source"] not in ("resume", "mcp") and r["id"] not in automatic
              and _finished(store, r, now)]
     totals = {"missed": "added", "unneeded": "ours_unneeded", "closed_fast": "closed_fast",
               "redo_missed": "redo_missed", "redo_unneeded": "redo_unneeded"}
