@@ -34,6 +34,10 @@ button.head{border:0;background:none;padding:0;font-size:13px;color:#8f8780}
 .urgent{color:#9a4f47}
 .chips{display:none}
 .todo:hover .chips,.todo:focus-within .chips,.chips.open{display:block}
+.goaledit{display:none;font-size:13px}
+.todo:hover .goaledit,.todo:focus-within .goaledit{display:block}
+.goaledit summary{display:inline-block;font-size:13px}
+.goaledit input{width:6em}
 .chip.gone{opacity:.6}
 button.x{border:0;background:none;font-size:13px;padding:0 2px}
 .chip{display:inline-block;border:1px solid #e3ece8;padding:0 4px;margin:2px 2px 0 0;

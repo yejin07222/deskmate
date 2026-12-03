@@ -9,7 +9,7 @@ from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from . import (__version__, coach, control, decide, env_remove, environment, history, judge, labels,
+from . import (__version__, coach, control, decide, env_remove, environment, goal, history, judge, labels,
                launcher, page, resume, routine, session, todos, totals)
 from .config import CONFIG_PATH, PROJECT_ROOT, WEEKDAYS
 from .privacy import has_excluded_word
@@ -88,7 +88,7 @@ class App:
                  "/done": self._done, "/undo": self._done, "/pause": self._pause,
                  "/config": self._config, "/wipe": self._wipe,
                  "/env/remove": self._env_remove, "/env/restore": self._env_restore,
-                 "/fold": self._fold, "/routine/start": self._routine_start}
+                 "/fold": self._fold, "/goal": self._set_goal, "/routine/start": self._routine_start}
         if method != "POST" or path not in posts:
             return self._reply(404, "없음")
 
@@ -138,7 +138,12 @@ class App:
             return self._reply(400, "시간만으로는 마감을 정할 수 없음")
         due = f"{date}T{time}" if time else date or None
         try:
-            todos.add(self.store, fields.get("title", ""), due=due, course=course)
+            minutes = goal.parse_minutes(fields.get("goal", ""))
+        except ValueError:
+            return self._reply(400, "목표 시간이 잘못됨")
+        try:
+            key = todos.add(self.store, fields.get("title", ""), due=due, course=course)
+            self.store.set_goal(key, minutes)
         except todos.TodoError:
             return self._reply(400, "제목이나 마감 형식이 잘못됨")
 
@@ -252,6 +257,7 @@ class App:
             f'<option value="{html.escape(name)}">{html.escape(short_course(name))}</option>'
             for name in self.store.course_names())
         add = ('<label>제목 <input name="title" required maxlength="200"></label>'
+               '<label>목표 시간(선택) <input type="number" name="goal" min="0.5" step="0.5"></label>'
                '<label>마감 <input type="date" name="date"></label>'
                '<input type="time" name="time" aria-label="마감 시각">'
                '<label>과목 <select name="course"><option value="">없음</option>'
@@ -309,6 +315,46 @@ class App:
         opened = " open" if gone else ""
         return f'<span class="chips{opened}">{"".join(chips) or empty}</span>'
 
+    def _recommended(self, todo, spent) -> tuple[int | None, int]:
+        """(오늘 추천 초 | None, 오늘 한 초)."""
+        minutes = self.store.goals().get(todo.key)
+        today, _, total = spent or totals.NONE
+        if minutes is None:
+            return None, today
+        return goal.recommend(minutes * 60, total - today, todo.due, self.clock.now()), today
+
+    def _goal_note(self, todo, spent) -> str:
+        minutes = self.store.goals().get(todo.key)
+        if minutes is None or todo.done:
+            return ""
+        recommended, today = self._recommended(todo, spent)
+        if recommended:
+            text = f"오늘 {totals.duration(recommended)} 추천 · {totals.duration(today)} 함"
+        elif todo.due is None:
+            total = (spent or totals.NONE)[2]
+            text = f"목표 {totals.duration(minutes * 60)} · 누적 {totals.duration(total)}"
+        else:
+            return ""
+        return f'<span class="note">{text}</span>'
+
+    def _goal_form(self, todo) -> str:
+        minutes = self.store.goals().get(todo.key)
+        value = "" if minutes is None else f"{minutes / 60:g}"
+        field = (f'<input type="number" name="goal" min="0" step="any" value="{value}" '
+                 'aria-label="목표 시간">')
+        return ('<div class="goaledit"><details><summary>목표</summary>'
+                f'{self._form("/goal", "저장", field, key=todo.key)}</details></div>')
+
+    def _set_goal(self, path, fields, now):
+        key = fields.get("key", "")
+        if not any(t.key == key for t in self._todos()):
+            return self._reply(404, "목록에 없는 할 일이에요.")
+        try:
+            minutes = goal.parse_minutes(fields.get("goal", ""))
+        except ValueError:
+            return self._reply(400, "목표 시간이 잘못됨")
+        self.store.set_goal(key, minutes)
+
     def _line(self, todo, current, spent, resuming):
         now = self.clock.now()
         notes = ["아까 하던 것"] if todo.key == resuming else []
@@ -330,14 +376,17 @@ class App:
             _, week, total = spent
             week_total = (f"<small>이번 주 {totals.duration(week)} · "
                           f"총 {totals.duration(total)}</small>")
+        recommended, today_sec = self._recommended(todo, spent)
+        met = recommended is not None and today_sec >= recommended and not todo.done
+        week_total = self._goal_note(todo, spent) + week_total
         button = chips = ""
         if not todo.done:
             path, label = (("/resume", "이어하기") if todo.key == resuming
                            else ("/start", "시작"))
             button = self._form(path, label, style="go", key=todo.key)
-            chips = self._chips(todo.key)
+            chips = self._chips(todo.key) + self._goal_form(todo)
         classes = "todo" + (" current" if todo.key == current else "") + (
-            " done" if todo.done else "")
+            " done" if todo.done else "") + (" met" if met else "")
         return (f'<li class="{classes}">{self._check(todo)}<div class="info" tabindex="0">'
                 f'{marker}<span class="title">{html.escape(todo.title)}</span>{tag}'
                 f'<span class="note">{" · ".join(notes)}</span>{week_total}{chips}</div>'
@@ -433,12 +482,22 @@ class App:
         routines = self._today_routines()
         today_keys = {resuming} | {r["value"] for r in routines if r["kind"] == "todo"}
         rows = {name: [] for name, _ in _GROUPS}
+        met = []  # 오늘 추천을 채운 일은 "오늘" 칸 아래로
+        for todo in items:
+            recommended, today = self._recommended(todo, spent.get(todo.key))
+            if recommended:
+                today_keys.add(todo.key)
+                if today >= recommended and todo.key != resuming:
+                    met.append(todo)
         for todo in sorted(items, key=lambda t: t.key != resuming):
+            if todo in met:
+                continue
             rows[self._group_of(todo, today_keys)].append((todo, spent.get(todo.key)))
         lines = {name: [self._line(t, current, s, resuming) for t, s in found]
                  for name, found in rows.items()}
         lines["today"] += [self._routine_line(r) for r in routines if r["kind"] != "todo"]
-        lines["today"] += [self._line(t, current, spent.get(t.key), resuming) for t in checked]
+        lines["today"] += [self._line(t, current, spent.get(t.key), resuming)
+                           for t in met + checked]
 
         parts = []
         for name, title in _GROUPS:
@@ -491,9 +550,11 @@ class App:
             self._status_text(), coach.level(self.store), self._resuming(items),
             str(self.clock.now().date()),
             [r["id"] for r in coach.open_suggestions(self.store, self.clock.now())],
-            [(t.key, t.title, str(t.due), t.done) for t in items + checked],
+            [(t.key, t.title, str(t.due), t.done) for t in items + checked], self.store.goals(),
             [(r["id"], r["answer"], r["active"]) for r in self.store.routines()],
-            [env_remove.chips(self.store, t.key, self.clock.now()) for t in items])
+            [env_remove.chips(self.store, t.key, self.clock.now()) for t in items],
+            [totals.by_task(self.store, self.cfg, self.clock.now()).get(key, totals.NONE)[0] // 60
+             for key in sorted(self.store.goals())])
         return hashlib.sha256(repr(parts).encode()).hexdigest()
 
     def _done(self, path, fields, now):

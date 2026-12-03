@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS launch_items(
 CREATE TABLE IF NOT EXISTS env_removed(
     todo_key TEXT NOT NULL, kind TEXT NOT NULL, item TEXT NOT NULL, how TEXT NOT NULL,
     removed_ts TEXT NOT NULL, restored_ts TEXT);
+CREATE TABLE IF NOT EXISTS todo_goals(key TEXT PRIMARY KEY, minutes INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS resume_offers(
     break_start TEXT NOT NULL, todo_key TEXT NOT NULL, asked_ts TEXT NOT NULL, accepted_ts TEXT);
 CREATE TABLE IF NOT EXISTS web_tabs(
@@ -105,7 +106,7 @@ TABLES = ("records", "audio", "events", "state", "idle_questions", "activity", "
 # 앞뒤나 LLM 으로 정한 틱은 작업 환경(20)에 쓰지 않는다.
 _NOT_GUESSED = ("ts NOT IN (SELECT ts FROM judgments WHERE source IN ('llm', 'neighbor'))")
 # 할 일과 LMS 내용. 기본 wipe 는 남기고 wipe --all 만 지운다.
-TODO_TABLES = ("courses", "assignments", "announcements", "tasks", "todo_done", "lms_state",
+TODO_TABLES = ("courses", "assignments", "announcements", "tasks", "todo_done", "todo_goals", "lms_state",
                "settings")
 
 
@@ -569,6 +570,17 @@ class Store:
             for column, value in changes.items():
                 self._db.execute(f"UPDATE routines SET {column} = ? WHERE id = ?",
                                  (value, number))
+
+    def goals(self) -> dict[str, int]:
+        """{할 일 key: 목표 분}"""
+        return {r["key"]: r["minutes"] for r in self._rows("SELECT * FROM todo_goals")}
+
+    def set_goal(self, key, minutes):
+        """minutes 가 None 이면 지운다."""
+        with self._lock, self._db:
+            self._db.execute("DELETE FROM todo_goals WHERE key = ?", (key,))
+            if minutes is not None:
+                self._db.execute("INSERT INTO todo_goals VALUES (?, ?)", (key, minutes))
 
     def get_setting(self, key, default=""):
         rows = self._rows("SELECT value FROM settings WHERE key = ?", (key,))
