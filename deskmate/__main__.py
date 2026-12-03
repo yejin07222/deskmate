@@ -4,7 +4,7 @@ import sys
 import threading
 from datetime import timedelta
 
-from . import (autostart, coach, control, history, launcher, lms_sync, media, notify,
+from . import (autostart, coach, control, evaluate, history, launcher, lms_sync, media, notify,
                recent_files, supervisor, todos, tray, web)
 from . import llm as llm_module
 from .canvas import CanvasClient, CanvasError
@@ -237,6 +237,29 @@ def _sync(cfg, store) -> int:
     return 0
 
 
+def _eval(args, cfg, store) -> int:
+    clock = SystemClock()
+    models = [m.strip() for m in (args.models or "").split(",") if m.strip()]
+    if models:
+        key = None
+        if args.allow_api and any(m.startswith("claude") for m in models):
+            try:
+                key = load_token(ENV_PATH, "ANTHROPIC_API_KEY")
+            except ConfigError as e:
+                print(e)
+        try:
+            asked = evaluate.run_models(store, cfg, clock, models, args.allow_api, key)
+        except ValueError as e:
+            print(e)
+            return 2
+        for model, count in asked.items():
+            print(f"{model}: 새로 물은 틱 {count['asked']}, 실패 {count['failed']}")
+    result = evaluate.report(store, cfg, clock.now())
+    print(evaluate.render(result))
+    print("저장:", evaluate.save(result, cfg.data_dir, clock.now()))
+    return 0
+
+
 def _todo_line(item) -> str:
     due = f"{item.due:%Y-%m-%d %H:%M}" if item.due else "마감 없음"
     parts = ["[x]" if item.done else "[ ]", item.key, due, item.title]
@@ -289,6 +312,9 @@ def _parser():
                  "install-autostart", "uninstall-autostart", "autostart-status", "sync"):
         commands.add_parser(name)
     commands.add_parser("hand-study").add_argument("mode", choices=("on", "off"))
+    score = commands.add_parser("eval", help="합격 기준 1~5 계산")
+    score.add_argument("--models", help="쉼표로 나눈 모델 이름. 정답 붙은 틱을 다시 묻는다")
+    score.add_argument("--allow-api", action="store_true", help="Claude 모델 사용 (비용)")
     wipe = commands.add_parser("wipe")
     wipe.add_argument("--yes", action="store_true")
     wipe.add_argument("--all", action="store_true", help="할 일과 LMS 내용까지 삭제")
@@ -360,6 +386,8 @@ def main(argv=None) -> int:
             return _sync(cfg, store)
         elif args.command == "todo":
             return _todo(args, store)
+        elif args.command == "eval":
+            return _eval(args, cfg, store)
         elif args.command == "wipe":
             counts = store.wipe_all(include_todos=args.all)
             print("삭제함:", ", ".join(f"{table} {n}" for table, n in counts.items()))

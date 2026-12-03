@@ -166,7 +166,7 @@ class Judge:
             record = pending["front"]
             if blocked(self.cfg, record.app, record.title):
                 continue
-            payload, schema, ids = self._request(record, todos)
+            payload, schema, ids = self.request(record, todos)
             self._asking_llm.add(key)
             self._run(lambda *a, key=key, p=payload, s=schema, i=ids: self._ask(key, p, s, i, now))
 
@@ -192,8 +192,11 @@ class Judge:
             return None
         return {"app": app, "title": mask(title)}
 
-    def _request(self, record, todos):
-        """(보낼 내용, 답 스키마, {T번호: 할 일 key}). 모든 항목을 지금 설정으로 거른다."""
+    def request(self, record, todos, until=None):
+        """(보낼 내용, 답 스키마, {T번호: 할 일 key}). 모든 항목을 지금 설정으로 거른다.
+
+        until 이 있으면 그때까지의 내 답만 예시로 쓴다 (평가).
+        """
         recent = self.store.records_between(record.ts - 2 * NEAR, record.ts)
         around, seen = [], {title_key(record.app, record.title)}
         for other in reversed(recent):
@@ -219,7 +222,7 @@ class Judge:
             "switches": sum((a.app, a.title) != (b.app, b.title)
                             for a, b in zip(recent, recent[1:])),
             "todos": listed,
-            "examples": self._examples(ids),
+            "examples": self._examples(ids, until),
         }
         choices = [*ids, STUDY, REST, UNKNOWN]
         schema = {
@@ -230,10 +233,12 @@ class Judge:
                            "reason": {"type": "string"}}}
         return payload, schema, ids
 
-    def _examples(self, ids) -> list[dict]:
+    def _examples(self, ids, until=None) -> list[dict]:
         numbers = {key: number for number, key in ids.items()}
         examples = []
         for row in self.store.title_answers():
+            if until and from_text(row["ts"]) > until:
+                continue
             answer = numbers.get(row["todo_key"]) if row["category"] == TASK else row["category"]
             item = self._item(row["app"], row["title"])
             if answer and item:

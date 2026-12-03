@@ -28,6 +28,7 @@ SYSTEM = {
     "message": _COMMON + (
         "마감 알림 문장을 60자 이하 한 줄로 쓴다. 대상 자리 {todo} 를 꼭 넣는다."),
 }
+SYSTEM["eval"] = SYSTEM["classify"]  # 평가에서 다시 묻기. 하루 상한에 세지 않는다.
 _TYPES = {"string": str, "boolean": bool}
 
 

@@ -604,8 +604,8 @@ class Store:
         return counts
 
     def llm_call_count(self, day: str) -> int:
-        return self._rows("SELECT COUNT(*) AS n FROM llm_calls WHERE substr(ts, 1, 10) = ?",
-                          (day,))[0]["n"]
+        return self._rows("SELECT COUNT(*) AS n FROM llm_calls WHERE substr(ts, 1, 10) = ? "
+                          "AND purpose != 'eval'", (day,))[0]["n"]
 
     def add_llm_call(self, ts, purpose, model, sent) -> int:
         with self._lock, self._db:
@@ -721,3 +721,11 @@ class Store:
             self._db.execute(
                 "UPDATE labels SET category = ?, todo_key = ?, labeled_ts = ? WHERE ts = ?",
                 (category, todo_key, labeled_ts, ts))
+
+    def eval_answers(self) -> list[dict]:
+        return self._rows("SELECT * FROM eval_answers")
+
+    def add_eval_answer(self, ts, model, category, todo_key):
+        with self._lock, self._db:
+            self._db.execute("INSERT OR REPLACE INTO eval_answers VALUES (?, ?, ?, ?)",
+                             (ts, model, category, todo_key))

@@ -1,4 +1,4 @@
-"""저장된 기록만으로 합격 기준 4(반복 일)와 5(제안 수락), 개입 검토 결과를 계산한다."""
+"""저장된 기록만으로 합격 기준 4(반복 일)와 5(제안), 개입 검토 결과를 계산한다."""
 from . import routine
 from .classify import STUDY, TASK
 from .coach import todo_key_of
@@ -32,9 +32,10 @@ def suggestion_outcomes(store) -> dict:
         bad = sum(r in ("ignore", "refuse", "correct") for r in part)
         return bad / len(part) if part else None
 
+    first, last = bad_ratio(reactions[:EDGE]), bad_ratio(reactions[-EDGE:])
     return {"total": len(reactions), **counts, "enough": enough,
-            "passed": enough and counts["accept"] * 2 >= len(reactions),
-            "first10": bad_ratio(reactions[:EDGE]), "last10": bad_ratio(reactions[-EDGE:])}
+            "passed": enough and counts["accept"] * 2 >= len(reactions) and last < first,
+            "first10": first, "last10": last}
 
 
 def _did(store, row, interval_sec) -> bool:

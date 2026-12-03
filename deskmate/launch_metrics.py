@@ -1,4 +1,4 @@
-""""시작" 기록만으로 43번의 "작업 환경 열기" 수치를 계산한다."""
+""""시작" 기록만으로 합격 기준 2(작업 환경)와 3(이어하기)의 수치를 계산한다."""
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -36,6 +36,37 @@ def _closed_early(rows, began) -> bool:
         s["closed"] and from_text(s["last_ts"]) < began + FAST_CLOSE for s in seen)
 
 
+def fronted(store, launch_id) -> set:
+    """열고 10분 안에 맨 앞에 둔 (종류, 값)."""
+    launch = next(r for r in store.launches() if r["id"] == launch_id)
+    began = from_text(launch["ts"])
+    web_front = _watched_tabs(store, launch["todo_key"], began)[1]
+    return _front(store, began, began + WINDOW, web_front)
+
+
+def _watched_tabs(store, todo_key, began):
+    """10분 동안의 (주소별 앞에 있던 초, 앞에 온 주소, 주소를 못 찾은 탭)."""
+    end = began + WINDOW
+    watched, web_front, unresolved = {}, set(), set()
+    for row in store.web_tabs(todo_key):
+        if not (from_text(row["first_ts"]) <= end and from_text(row["last_ts"]) >= began):
+            continue
+        if row["url"] is None:
+            unresolved.add((row["app"], row["title"]))
+            continue
+        item = ("web", canonical(row["url"]))
+        if row["kind"] == "front":
+            web_front.add(item)
+            watched[item] = watched.get(item, 0) + _seconds_within(row, began, end)
+    return watched, web_front, unresolved
+
+
+def _front(store, began, end, web_front) -> set:
+    apps = {r.ts: r.app.lower() for r in store.records_between(began, end)}
+    return {("file", a.file) if a.file else ("program", apps.get(a.ts, ""))
+            for a in store.activity_between(began, end)} | web_front
+
+
 def measure(store, launch_id) -> Metrics:
     launch = next(r for r in store.launches() if r["id"] == launch_id)
     began = from_text(launch["ts"])
@@ -62,17 +93,7 @@ def measure(store, launch_id) -> Metrics:
     seen = {item for item, rows in spans.items()
             if any(from_text(s["first_ts"]) >= began for s in rows)}
     tabs = store.web_tabs(launch["todo_key"])
-    in_window = [r for r in tabs
-                 if from_text(r["first_ts"]) <= end and from_text(r["last_ts"]) >= began]
-    watched, web_front, unresolved = {}, set(), set()
-    for row in in_window:
-        if row["url"] is None:
-            unresolved.add((row["app"], row["title"]))
-            continue
-        item = ("web", canonical(row["url"]))
-        if row["kind"] == "front":
-            web_front.add(item)
-            watched[item] = watched.get(item, 0) + _seconds_within(row, began, end)
+    watched, web_front, unresolved = _watched_tabs(store, launch["todo_key"], began)
     seen |= {item for item, seconds in watched.items()
              if seconds >= environment.TAB_MIN_SEC}
     # "시작"과 같은 초의 틱은 새 구간이 되므로 그 직전까지를 본다.
@@ -103,9 +124,7 @@ def measure(store, launch_id) -> Metrics:
             if latest["closed"] and from_text(latest["last_ts"]) < began + FAST_CLOSE:
                 closed_fast.add(item)
 
-    apps = {r.ts: r.app.lower() for r in store.records_between(began, end)}
-    front = {("file", a.file) if a.file else ("program", apps.get(a.ts, ""))
-             for a in store.activity_between(began, end)} | web_front
+    front = _front(store, began, end, web_front)
 
     def unneeded(items):
         return frozenset(i for i in items - front - companions if i[0] != "url")
