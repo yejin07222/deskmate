@@ -42,6 +42,7 @@ def make(store, probe, clock, data_dir):
     def build(**kwargs):
         return Case(store, probe, clock, data_dir, **kwargs)
 
+    build.store = store
     return build
 
 
@@ -49,6 +50,7 @@ def make(store, probe, clock, data_dir):
     (VAGUE, "쉬는 중인가요?"), (LECTURE, "공부 중인가요?")])
 def test_asks_once_after_two_minutes(make, title, message):
     """추측 "공부" 중에도 보낸다."""
+    add_todo(make.store)  # 규칙 7 은 후보 할 일이 있어야 애매하다
     case = make()
     case.watch(title, 110)
     assert case.asked() == []
