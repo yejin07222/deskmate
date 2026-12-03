@@ -1,4 +1,7 @@
 """"시작"한 일의 유지·종료와 파일 연결. 상태는 state 테이블에 두어 재시작에도 남는다."""
+import json
+from datetime import timedelta
+
 from .classify import classify, named_todos
 from .models import AWAY, Activity
 from .store import from_text, to_text
@@ -7,6 +10,9 @@ from .windows import file_name
 
 BREAK_LIMIT_SEC = 600  # 휴식·자리 비움·꺼짐이 이보다 길면 끝
 AUTO_AFTER_SEC = 300  # 확실한 규칙으로 한 할 일이 이보다 길게 이어지면 자동 시작
+AUTO_SKIP_SEC = 60  # 이어지는 구간에 이만큼까지는 다른 화면이 끼어도 된다
+BLOCK = timedelta(minutes=30)  # "끝내기" 뒤 자동 시작하지 않는 시간
+UNBLOCK_AFTER_SEC = 300  # 그 할 일이 아닌 것이 이보다 길게 이어지면 막힘을 푼다
 SURE_RULES = (3, 6)  # 제목에 할 일 이름, 연결된 파일
 
 
@@ -16,11 +22,20 @@ def start(store, key, now):
                             ("session_last", to_text(now)), ("session_break", ""),
                             ("session_auto", ""), ("auto_run", "")):
             store.set_state(name, value)
+        blocks = _load(store, "auto_blocks")
+        if blocks.pop(key, None):
+            store.set_state("auto_blocks", json.dumps(blocks))
 
 
-def stop(store):
+def stop(store, now=None, interval_sec=0):
     """하던 일을 끝낸다. 완료 표시는 하지 않는다."""
     with store.locked():
+        key = current(store)
+        if key and now:  # {key: [막는 끝, 그 할 일을 마지막으로 본 시각]}
+            blocks = _load(store, "auto_blocks")
+            last = now - timedelta(seconds=interval_sec)
+            blocks[key] = [to_text(now + BLOCK), to_text(last)]
+            store.set_state("auto_blocks", json.dumps(blocks))
         for name in ("session_key", "session_break", "session_auto", "auto_run"):
             store.set_state(name, "")
 
@@ -37,12 +52,43 @@ def is_auto(store) -> bool:
     return store.get_state("session_auto") == "1"
 
 
-def _follow(run, cfg, ts, todo_key):
-    """확실하게 이어지는 구간 (key, 시작, 마지막) 에 틱 하나를 더한다."""
-    if run and run[0] == todo_key and (
-            _seconds(ts, run[2]) <= 3 * cfg.interval_sec):
-        return todo_key, run[1], to_text(ts)
-    return todo_key, to_text(ts), to_text(ts)
+def _load(store, name) -> dict:
+    text = store.get_state(name)
+    return json.loads(text) if text.startswith("{") else {}
+
+
+def _blocked(blocks, cfg, ts, todo_key) -> bool:
+    """"끝내기"로 막힌 할 일의 틱인지. 풀 때가 됐으면 blocks 에서 지운다."""
+    if todo_key not in blocks:
+        return False
+    until, last = blocks[todo_key]
+    if (ts >= from_text(until)
+            or _seconds(ts, last) - cfg.interval_sec > UNBLOCK_AFTER_SEC):
+        del blocks[todo_key]
+        return False
+    blocks[todo_key] = [until, to_text(ts)]
+    return True
+
+
+def _follow(auto, cfg, ts, todo_key):
+    """확실한 틱(todo_key)이나 다른 틱(None)을 이어지는 구간에 반영한다.
+
+    auto: {"seen": 마지막 틱, "runs": {key: [시작, 마지막 확실한 틱, 확실한 초]}}.
+    자동 시작할 때가 됐으면 (key, 시작).
+    """
+    if auto.get("seen") and _seconds(ts, auto["seen"]) > 3 * cfg.interval_sec:
+        auto["runs"] = {}  # 일시정지나 기록기 꺼짐
+    auto["seen"] = to_text(ts)
+    runs = auto["runs"] = {
+        k: r for k, r in auto.get("runs", {}).items()
+        if _seconds(ts, r[1]) - cfg.interval_sec <= AUTO_SKIP_SEC}
+    if todo_key is None:
+        return None
+    since, _, seconds = runs.get(todo_key, (to_text(ts), None, 0))
+    runs[todo_key] = [since, to_text(ts), seconds + cfg.interval_sec]
+    if runs[todo_key][2] > AUTO_AFTER_SEC:
+        return todo_key, since
+    return None
 
 
 def process(store, cfg, records, name_of=lambda app, title: file_name(title)) -> list[Activity]:
@@ -61,8 +107,8 @@ def process(store, cfg, records, name_of=lambda app, title: file_name(title)) ->
         break_start = store.get_state("session_break")
         if key not in open_keys:
             key = None
-        saved = store.get_state("auto_run")
-        run = tuple(saved.split("|")) if saved else None
+        auto = _load(store, "auto_run")
+        blocks = _load(store, "auto_blocks")
         auto_started = False
 
         activities = []
@@ -76,17 +122,20 @@ def process(store, cfg, records, name_of=lambda app, title: file_name(title)) ->
                               started=active, links=links, file=name)
             activities.append(Activity(
                 record.ts, result.category, result.todo_key, result.rule, name))
+            blocked = _blocked(blocks, cfg, record.ts, result.todo_key)
             if not active:
-                if key or result.rule not in SURE_RULES or result.todo_key not in open_keys:
-                    run = None
+                if key:  # 시작을 누르기 전의 빈칸 채우기 행
+                    auto = {}
                     continue
-                run = _follow(run, cfg, record.ts, result.todo_key)
-                if _seconds(record.ts, run[1]) + cfg.interval_sec > AUTO_AFTER_SEC:
-                    key, since = run[0], run[1]
-                    last, break_start, run = run[2], "", None
+                sure = (not blocked and result.rule in SURE_RULES
+                        and result.todo_key in open_keys)
+                found = _follow(auto, cfg, record.ts, result.todo_key if sure else None)
+                if found:
+                    key, since = found
+                    last, break_start, auto = to_text(record.ts), "", {}
                     auto_started = True
                 continue
-            run = None
+            auto = {}
             last = to_text(record.ts)
             if result.rule in (2, 4):
                 break_start = break_start or to_text(record.ts)
@@ -105,7 +154,8 @@ def process(store, cfg, records, name_of=lambda app, title: file_name(title)) ->
         store.add_activities(activities)
         for name, value in (("session_key", key or ""), ("session_last", last),
                             ("session_break", break_start if key else ""),
-                            ("auto_run", "|".join(run) if run else "")):
+                            ("auto_run", json.dumps(auto) if auto else ""),
+                            ("auto_blocks", json.dumps(blocks))):
             store.set_state(name, value)
         if auto_started:
             store.set_state("session_since", since)
