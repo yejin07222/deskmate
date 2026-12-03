@@ -1,11 +1,15 @@
 """할 일 목록, 추가, "시작" 버튼이 있는 로컬 페이지 (요구사항 13, 21, 39). 127.0.0.1 에만 연다."""
+import base64
+import hashlib
 import html
 import secrets
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs
 
-from . import coach, control, decide, launcher, resume, routine, session, todos
+from . import (coach, control, decide, environment, launcher, resume, routine, session,
+               todos)
 from .config import WEEKDAYS
+from .store import from_text
 
 PAGE_TITLE = "DeskMate 할 일"
 MAX_BODY = 4096
@@ -13,13 +17,20 @@ QUICK_TITLE = "그냥 공부"
 _BUTTONS = (("start", "지금 시작"), ("later", "30분 뒤에"), ("rest", "지금은 쉴래"),
             ("study", "이건 공부 중이야"), ("stop", "오늘은 그만"))
 _LEVELS = dict(zip(decide.LEVELS, ("조용히", "보통", "빡빡하게")))
+_FIRST_TIME = "처음이라 열 게 없어요. 이제부터 기억할게요"
+# 지난 분을 올린다. 서버와 브라우저의 시계 차이를 타지 않게 지난 초에서 이어 센다.
+_SCRIPT = ('const e=document.getElementById("min");'
+           'const t=Date.now()-e.dataset.sec*1000;'
+           'setInterval(()=>{e.textContent=Math.floor((Date.now()-t)/60000)},1000)')
+_SCRIPT_HASH = base64.b64encode(hashlib.sha256(_SCRIPT.encode()).digest()).decode()
 _UNITS = {"daily": "매일", "weekdays": "평일"}
 _HEADERS = {
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": "no-store",
     # 다른 페이지가 틀에 넣고 버튼을 누르게 하지 못하게 한다.
     "X-Frame-Options": "DENY",
-    "Content-Security-Policy": "default-src 'none'; form-action 'self'; frame-ancestors 'none'",
+    "Content-Security-Policy": (f"default-src 'none'; script-src 'sha256-{_SCRIPT_HASH}'; "
+                                "form-action 'self'; frame-ancestors 'none'"),
 }
 
 
@@ -33,39 +44,52 @@ class App:
         self.opener = opener
         self.list_windows = list_windows
         self.token = secrets.token_urlsafe(32)
+        self._notice = ""  # 다음 화면에 한 번만 보일 문구
 
     def handle(self, method, path, headers, body) -> tuple[int, dict, bytes]:
         port = self.cfg.web_port
         # 다른 이름으로 들어온 요청(DNS 바꿔치기)은 거절한다.
         if headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
-            return self._reply(403, "거절")
+            return 403, dict(_HEADERS), "거절".encode()
         if method == "GET" and path == "/":
             return self._reply(200, self._page())
         posts = {"/start": self._open, "/resume": self._open, "/react": self._react,
                  "/level": self._level, "/routine": self._routine,
-                 "/add": self._add, "/quick": self._quick}
+                 "/add": self._add, "/quick": self._quick,
+                 "/finish": self._finish, "/study_off": self._study_off}
         if method != "POST" or path not in posts:
             return self._reply(404, "없음")
 
         form = parse_qs(body.decode("utf-8", "replace"))
         token = form.get("token", [""])[0]
         if not secrets.compare_digest(token.encode(), self.token.encode()):
-            return self._reply(403, "거절")
+            return self._reply(403, "오래된 페이지라 아무것도 하지 않았어요. DeskMate가 다시 "
+                                    "시작되면 전에 열어 둔 페이지의 버튼은 동작하지 않아요. "
+                                    "새로고침한 뒤 다시 눌러 주세요.")
         fields = {name: values[0] for name, values in form.items()}
-        return posts[path](path, fields, self.clock.now()) or (
-            303, {**_HEADERS, "Location": "/"}, b"")
+        try:
+            refused = posts[path](path, fields, self.clock.now())
+        except Exception as e:  # 문구에는 경로나 제목이 섞일 수 있어 종류만 남긴다
+            self.store.add_event(self.clock.now(), "web_error", type(e).__name__)
+            return self._reply(500, f"처리하지 못했어요 (오류: {type(e).__name__})")
+        return refused or (303, {**_HEADERS, "Location": "/"}, b"")
 
     def _open(self, path, fields, now):
         # 요청에서는 할 일 key 만 받는다. 열 대상은 저장된 기록에서 정한다.
         key = fields.get("key", "")
-        if key not in {t.key for t in self._todos()}:
-            return self._reply(404, "없는 할 일")
+        todo = next((t for t in self._todos() if t.key == key), None)
+        if todo is None:
+            return self._reply(404, "목록에 없는 할 일이에요. 끝났거나 지워졌을 수 있어요.")
         self._resolve_urls()
         windows = self.list_windows()
         coach.accept_by_start(self.store, key, now)
         if path == "/start":
-            launcher.launch(self.store, self.cfg, key, now, windows, self.opener,
-                            playing=self._playing())
+            # 기억해 둔 것이 있는지. 모두 이미 열려 있는 것과 처음인 것을 가른다.
+            env = environment.build(self.store, key, now, self.cfg.interval_sec)
+            known = launcher.targets(self.store, self.cfg, env)
+            number = launcher.launch(self.store, self.cfg, key, now, windows, self.opener,
+                                     playing=self._playing())
+            self._notice = self._opened(todo.title, number, known)
         else:  # 이어하기는 브라우저가 닫힌 경우에만 주소를 연다
             resume.accept(self.store, self.cfg, key, now, windows, self.opener)
 
@@ -88,6 +112,39 @@ class App:
             session.start(self.store, todos.add(self.store, title, kind=todos.TEMP), now)
         if fields.get("study") == "1":
             control.set_hand_study(self.store, True)
+
+    def _opened(self, title, number, known) -> str:
+        ours = [i for i in self.store.launch_items(number) if i["set"] == "ours"]
+        kinds = [i["kind"] for i in ours if i["result"] == "ok"]
+        counts = (("파일", kinds.count("file")), ("프로그램", kinds.count("program")),
+                  ("페이지", kinds.count("web") + kinds.count("url")))
+        opened = ", ".join(f"{name} {n}개" for name, n in counts if n)
+        failed = len(ours) - len(kinds)
+        if opened:
+            text = f"{title} 시작! {opened}를 열었어요"
+        elif failed:
+            text = f"{title} 시작!"
+        elif known:
+            text = f"{title} 시작! 필요한 건 이미 열려 있어요"
+        else:
+            text = _FIRST_TIME
+        if failed:
+            text += (f". {failed}개는 열지 못했어요 (파일이 옮겨졌거나 연결 프로그램이 "
+                     "없을 수 있어요)")
+        if control.is_paused(self.store):
+            text += ". 기록이 일시정지 중이라 시간은 기록되지 않아요"
+        return text
+
+    def _finish(self, path, fields, now):
+        with self.store.locked():
+            key = session.current(self.store)
+            if key is None or fields.get("key") != key:
+                return self._reply(409, "그 일은 지금 하는 일이 아니에요. 새로고침해 주세요.")
+            session.stop(self.store)
+        control.set_hand_study(self.store, False)
+
+    def _study_off(self, path, fields, now):
+        control.set_hand_study(self.store, False)
 
     def _playing(self):
         return self.playing() if self.playing else ()
@@ -133,7 +190,13 @@ class App:
         return [t for t in items if not t.done]
 
     def _reply(self, status, text):
+        if status >= 400:
+            text = self._document(f'<p>{html.escape(text)}</p><a href="/">새로고침</a>')
         return status, dict(_HEADERS), text.encode("utf-8")
+
+    def _document(self, body):
+        return ('<!doctype html><html lang="ko"><meta charset="utf-8">'
+                f"<title>{PAGE_TITLE}</title><h1>{PAGE_TITLE}</h1>{body}</html>")
 
     def _form(self, path, label, inputs="", **values):
         hidden = "".join(
@@ -155,7 +218,7 @@ class App:
         return (f"{self._form('/quick', '그냥 공부 시작', quick)}"
                 f"<h2>할 일 추가</h2>{self._form('/add', '추가', add)}")
 
-    def _line(self, todo):
+    def _line(self, todo, current):
         text = html.escape(todo.title)
         if todo.kind == todos.TEMP:
             text += " [임시]"
@@ -163,14 +226,33 @@ class App:
             text += f" ({html.escape(todo.course)})"
         if todo.due:
             text += f" · {todo.due:%m-%d %H:%M}"
+        if todo.key == current:
+            text = f"<mark><strong>▶ {text}</strong></mark>"
         return f"<li>{text}{self._form('/start', '시작', key=todo.key)}</li>"
 
+    def _now(self, items, current):
+        """맨 위: 알림 문구, 지금 하는 일, 공부 모드."""
+        notice, self._notice = self._notice, ""
+        parts = [f"<p><strong>{html.escape(notice)}</strong></p>"] if notice else []
+        todo = next((t for t in items if t.key == current), None)
+        if todo:
+            since = from_text(self.store.get_state("session_since"))
+            seconds = max(0, int((self.clock.now() - since).total_seconds()))
+            parts.append(
+                f"<p>지금 하는 일: {html.escape(todo.title)} · "
+                f'<span id="min" data-sec="{seconds}">{seconds // 60}</span>분째</p>'
+                f"{self._form('/finish', '끝내기', key=todo.key)}<script>{_SCRIPT}</script>")
+        if control.is_hand_study(self.store):
+            parts.append(f"<p>공부 모드 켜짐</p>{self._form('/study_off', '끄기')}")
+        return "".join(parts)
+
     def _page(self):
-        lines = "".join(self._line(t) for t in self._todos())
-        return ('<!doctype html><html lang="ko"><meta charset="utf-8">'
-                f"<title>{PAGE_TITLE}</title><h1>{PAGE_TITLE}</h1>"
-                f"{self._suggestions()}{self._offers()}<ul>{lines}</ul>{self._add_forms()}"
-                f"{self._routines()}{self._levels()}</html>")
+        items, current = self._todos(), session.current(self.store)
+        lines = "".join(self._line(t, current) for t in items)
+        return self._document(
+            f"{self._now(items, current)}"
+            f"{self._suggestions()}{self._offers()}<ul>{lines}</ul>{self._add_forms()}"
+            f"{self._routines()}{self._levels()}")
 
     def _suggestions(self):
         parts = []

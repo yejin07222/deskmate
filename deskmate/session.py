@@ -15,6 +15,13 @@ def start(store, key, now):
             store.set_state(name, value)
 
 
+def stop(store):
+    """하던 일을 끝낸다. 완료 표시는 하지 않는다."""
+    with store.locked():
+        for name in ("session_key", "session_break"):
+            store.set_state(name, "")
+
+
 def current(store) -> str | None:
     return store.get_state("session_key") or None
 
