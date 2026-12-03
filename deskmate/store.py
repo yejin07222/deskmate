@@ -473,6 +473,29 @@ class Store:
         return {r["key"]: (bool(r["done"]), r["changed_ts"])
                 for r in self._rows("SELECT * FROM todo_done")}
 
+    def usage_between(self, start, end) -> list[dict]:
+        """기록과 분류를 틱별로 합친 것 (시간 순)."""
+        return self._rows(
+            "SELECT r.ts, r.app, r.title, r.presence, a.category, a.todo_key, a.file "
+            "FROM records r LEFT JOIN activity a ON a.ts = r.ts "
+            "WHERE r.ts BETWEEN ? AND ? ORDER BY r.ts", (to_text(start), to_text(end)))
+
+    def routines(self) -> list[dict]:
+        return self._rows("SELECT * FROM routines ORDER BY id")
+
+    def add_routine(self, values):
+        """values 의 키는 코드가 정한 열 이름이다."""
+        with self._lock, self._db:
+            self._db.execute(
+                f"INSERT INTO routines ({', '.join(values)}) "
+                f"VALUES ({', '.join('?' * len(values))})", tuple(values.values()))
+
+    def update_routine(self, number, changes):
+        with self._lock, self._db:
+            for column, value in changes.items():
+                self._db.execute(f"UPDATE routines SET {column} = ? WHERE id = ?",
+                                 (value, number))
+
     def wipe_all(self, include_todos=False) -> dict[str, int]:
         with self._lock:
             with self._db:

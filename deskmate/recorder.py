@@ -3,7 +3,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-from . import control, history, idle_review, resume, session
+from . import control, history, idle_review, resume, routine, session
 from .models import ACTIVE, AWAY, EXCLUDED, KST, READING, AudioSource, Record
 from .presence import decide_presence
 from .privacy import WEB_BROWSERS, has_excluded_word, redact_title
@@ -36,6 +36,7 @@ class Recorder:
         self._resolver = None
         self._silent = {}  # 미디어 세션 없이 소리 낸 브라우저의 연속 틱 수
         self._media_missing = set()
+        self._routine_date = None
 
     def tick(self) -> Record | None:
         if control.is_paused(self.store):
@@ -43,6 +44,7 @@ class Recorder:
             return None
 
         sample = self.probe.sample()
+        self._find_routines(sample.ts)
         hand_study = control.is_hand_study(self.store)
         filled = self._fill_gap(sample.ts, hand_study)
 
@@ -81,6 +83,24 @@ class Recorder:
         if self.ask is not None and presence == ACTIVE:
             self._review_idle(sample.ts)
         return record
+
+    def _find_routines(self, now):
+        """기록기 시작 때와 날짜가 바뀔 때 반복 일을 다시 계산한다."""
+        if self._routine_date != now.date():
+            self._routine_date = now.date()
+            self._background("routine_error", routine.update, self.store, self.cfg, now)
+
+    def _background(self, error_kind, work, *args) -> threading.Thread:
+        """틱을 막지 않게 워커 스레드에서. 오류 문구에는 제목이 섞일 수 있어 종류만 남긴다."""
+        def run():
+            try:
+                work(*args)
+            except Exception as e:
+                self._log(error_kind, type(e).__name__)
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        return thread
 
     def _refresh_recent(self):
         try:
