@@ -55,12 +55,28 @@ CREATE TABLE IF NOT EXISTS tasks(
 CREATE TABLE IF NOT EXISTS todo_done(
     key TEXT PRIMARY KEY, done INTEGER NOT NULL, changed_ts TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS lms_state(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS decisions(
+    ts TEXT NOT NULL, observed TEXT NOT NULL, action TEXT NOT NULL, reason TEXT NOT NULL,
+    suggestion_id INTEGER);
+CREATE TABLE IF NOT EXISTS suggestions(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, kind TEXT NOT NULL,
+    situation TEXT NOT NULL, target TEXT, action TEXT NOT NULL, level TEXT NOT NULL,
+    message TEXT NOT NULL, delivery TEXT NOT NULL, reaction TEXT, reaction_ts TEXT, via TEXT,
+    launch_id INTEGER);
+CREATE TABLE IF NOT EXISTS routines(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, value TEXT NOT NULL,
+    unit TEXT NOT NULL, weekday INTEGER, minute INTEGER NOT NULL,
+    duration_min INTEGER NOT NULL, days INTEGER NOT NULL, found_ts TEXT NOT NULL,
+    answer INTEGER, answered_ts TEXT, active INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 TABLES = ("records", "audio", "events", "state", "idle_questions", "activity", "task_files",
           "window_spans", "files",
-          "launches", "launch_items", "resume_offers", "web_tabs")
+          "launches", "launch_items", "resume_offers", "web_tabs",
+          "decisions", "suggestions", "routines")
 # 할 일과 LMS 내용. 기본 wipe 는 남기고 wipe --all 만 지운다.
-TODO_TABLES = ("courses", "assignments", "announcements", "tasks", "todo_done", "lms_state")
+TODO_TABLES = ("courses", "assignments", "announcements", "tasks", "todo_done", "lms_state",
+               "settings")
 
 
 def to_text(ts: datetime) -> str:

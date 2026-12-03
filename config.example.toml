@@ -42,3 +42,14 @@ web_port = 8765
 # 방문 기록에서 본 탭의 주소를 찾을 크롬·웨일 "User Data" 폴더.
 # 적지 않으면 기본 위치를 읽고, [] 이면 읽지 않습니다.
 # browser_history_dirs = []
+
+# 평소 작업 시간대. 마감 위험, 할 일 제안, 긴 휴식 판단에 씁니다.
+work_hours = ["19:00-23:00"]
+
+# 수업 시간. 이때는 알리지 않습니다. 예: ["월 09:00-10:30"] (가짜 시간)
+class_times = []
+
+# 최근 60분 동안 보내는 알림 수의 상한 (관리 정도별)
+alerts_per_hour_quiet = 1
+alerts_per_hour_normal = 3
+alerts_per_hour_strict = 6

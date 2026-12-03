@@ -1,6 +1,7 @@
 """설정 파일(config.toml) 읽기."""
 import dataclasses
 import os
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -45,6 +46,37 @@ class Config:
         str(Path.home() / name) for name in ("Documents", "Downloads", "Desktop")))
     # 크롬·웨일의 "User Data" 폴더. [] 이면 방문 기록을 읽지 않는다.
     browser_history_dirs: tuple[str, ...] = field(default_factory=_browser_dirs)
+    work_hours: tuple[str, ...] = ("19:00-23:00",)  # 평소 작업 시간대
+    class_times: tuple[str, ...] = ()  # "월 09:00-10:30"
+    alerts_per_hour_quiet: int = 1
+    alerts_per_hour_normal: int = 3
+    alerts_per_hour_strict: int = 6
+
+
+WEEKDAYS = "월화수목금토일"
+_SPAN = re.compile(r"([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-4]):([0-5]\d)")
+
+
+def parse_span(text) -> tuple[int, int] | None:
+    """"HH:MM-HH:MM" 을 (시작, 끝) 분으로. 형식이 틀리면 None."""
+    match = _SPAN.fullmatch(text)
+    if not match:
+        return None
+    start = int(match[1]) * 60 + int(match[2])
+    end = int(match[3]) * 60 + int(match[4])
+    return (start, end) if start < end <= 24 * 60 else None
+
+
+def parse_class(text) -> tuple[int, int, int] | None:
+    """"월 09:00-10:30" 을 (요일 월=0, 시작, 끝) 으로."""
+    day, _, rest = text.partition(" ")
+    span = parse_span(rest)
+    if len(day) != 1 or day not in WEEKDAYS or span is None:
+        return None
+    return (WEEKDAYS.index(day), *span)
+
+
+_FORMATS = {"work_hours": parse_span, "class_times": parse_class}
 
 
 def _convert(key, value, default):
@@ -53,7 +85,9 @@ def _convert(key, value, default):
             return PROJECT_ROOT / value  # 절대 경로면 그대로 유지된다
     elif isinstance(default, tuple):
         if isinstance(value, list) and all(isinstance(v, str) for v in value):
-            return tuple(value)
+            check = _FORMATS.get(key)
+            if check is None or all(check(v) for v in value):
+                return tuple(value)
     elif isinstance(default, str):
         if isinstance(value, str):
             return value
