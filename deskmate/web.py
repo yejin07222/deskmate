@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs
 
 from . import (coach, control, decide, environment, judge, labels, launcher, resume,
-               routine, session, todos)
+               routine, session, todos, totals)
 from .config import WEEKDAYS
 from .privacy import has_excluded_word
 from .store import from_text, to_text
@@ -228,7 +228,7 @@ class App:
         return (f"{self._form('/quick', '그냥 공부 시작', quick)}"
                 f"<h2>할 일 추가</h2>{self._form('/add', '추가', add)}")
 
-    def _line(self, todo, current):
+    def _line(self, todo, current, spent):
         text = html.escape(todo.title)
         if todo.kind == todos.TEMP:
             text += " [임시]"
@@ -238,9 +238,13 @@ class App:
             text += f" · {todo.due:%m-%d %H:%M}"
         if todo.key == current:
             text = f"<mark><strong>▶ {text}</strong></mark>"
+        if spent:
+            _, week, total = spent
+            text += (f" <small>이번 주 {totals.duration(week)} · "
+                     f"총 {totals.duration(total)}</small>")
         return f"<li>{text}{self._form('/start', '시작', key=todo.key)}</li>"
 
-    def _now(self, items, current):
+    def _now(self, items, current, spent):
         """맨 위: 알림 문구, 지금 하는 일, 공부 모드."""
         notice, self._notice = self._notice, ""
         parts = [f"<p><strong>{html.escape(notice)}</strong></p>"] if notice else []
@@ -248,9 +252,12 @@ class App:
         if todo:
             since = from_text(self.store.get_state("session_since"))
             seconds = max(0, int((self.clock.now() - since).total_seconds()))
+            today, week, total = map(totals.duration, spent.get(current, totals.NONE))
+            auto = "<br>자동으로 시작됨" if session.is_auto(self.store) else ""
             parts.append(
                 f"<p>지금 하는 일: {html.escape(todo.title)} · "
-                f'<span id="min" data-sec="{seconds}">{seconds // 60}</span>분째</p>'
+                f'<span id="min" data-sec="{seconds}">{seconds // 60}</span>분째'
+                f" · 오늘 {today} · 이번 주 {week} · 총 {total}{auto}</p>"
                 f"{self._form('/finish', '끝내기', key=todo.key)}<script>{_SCRIPT}</script>")
         if control.is_hand_study(self.store):
             parts.append(f"<p>공부 모드 켜짐</p>{self._form('/study_off', '끄기')}")
@@ -258,9 +265,10 @@ class App:
 
     def _page(self):
         items, current = self._todos(), session.current(self.store)
-        lines = "".join(self._line(t, current) for t in items)
+        spent = totals.by_task(self.store, self.cfg, self.clock.now())
+        lines = "".join(self._line(t, current, spent.get(t.key)) for t in items)
         return self._document(
-            f"{self._now(items, current)}"
+            f"{self._now(items, current, spent)}"
             f"{self._suggestions()}{self._offers()}<ul>{lines}</ul>{self._add_forms()}"
             f"{self._routines()}{self._levels()}"
             '<p><a href="/decisions">결정 기록</a> · <a href="/label">정답 붙이기</a></p>')

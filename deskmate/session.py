@@ -6,19 +6,22 @@ from .todos import TEMP, list_todos
 from .windows import file_name
 
 BREAK_LIMIT_SEC = 600  # 휴식·자리 비움·꺼짐이 이보다 길면 끝
+AUTO_AFTER_SEC = 300  # 확실한 규칙으로 한 할 일이 이보다 길게 이어지면 자동 시작
+SURE_RULES = (3, 6)  # 제목에 할 일 이름, 연결된 파일
 
 
 def start(store, key, now):
     with store.locked():
         for name, value in (("session_key", key), ("session_since", to_text(now)),
-                            ("session_last", to_text(now)), ("session_break", "")):
+                            ("session_last", to_text(now)), ("session_break", ""),
+                            ("session_auto", ""), ("auto_run", "")):
             store.set_state(name, value)
 
 
 def stop(store):
     """하던 일을 끝낸다. 완료 표시는 하지 않는다."""
     with store.locked():
-        for name in ("session_key", "session_break"):
+        for name in ("session_key", "session_break", "session_auto", "auto_run"):
             store.set_state(name, "")
 
 
@@ -28,6 +31,18 @@ def current(store) -> str | None:
 
 def _seconds(later, earlier_text) -> float:
     return (later - from_text(earlier_text)).total_seconds()
+
+
+def is_auto(store) -> bool:
+    return store.get_state("session_auto") == "1"
+
+
+def _follow(run, cfg, ts, todo_key):
+    """확실하게 이어지는 구간 (key, 시작, 마지막) 에 틱 하나를 더한다."""
+    if run and run[0] == todo_key and (
+            _seconds(ts, run[2]) <= 3 * cfg.interval_sec):
+        return todo_key, run[1], to_text(ts)
+    return todo_key, to_text(ts), to_text(ts)
 
 
 def process(store, cfg, records, name_of=lambda app, title: file_name(title)) -> list[Activity]:
@@ -46,6 +61,9 @@ def process(store, cfg, records, name_of=lambda app, title: file_name(title)) ->
         break_start = store.get_state("session_break")
         if key not in open_keys:
             key = None
+        saved = store.get_state("auto_run")
+        run = tuple(saved.split("|")) if saved else None
+        auto_started = False
 
         activities = []
         for record in records:
@@ -59,7 +77,16 @@ def process(store, cfg, records, name_of=lambda app, title: file_name(title)) ->
             activities.append(Activity(
                 record.ts, result.category, result.todo_key, result.rule, name))
             if not active:
+                if key or result.rule not in SURE_RULES or result.todo_key not in open_keys:
+                    run = None
+                    continue
+                run = _follow(run, cfg, record.ts, result.todo_key)
+                if _seconds(record.ts, run[1]) + cfg.interval_sec > AUTO_AFTER_SEC:
+                    key, since = run[0], run[1]
+                    last, break_start, run = run[2], "", None
+                    auto_started = True
                 continue
+            run = None
             last = to_text(record.ts)
             if result.rule in (2, 4):
                 break_start = break_start or to_text(record.ts)
@@ -77,6 +104,10 @@ def process(store, cfg, records, name_of=lambda app, title: file_name(title)) ->
 
         store.add_activities(activities)
         for name, value in (("session_key", key or ""), ("session_last", last),
-                            ("session_break", break_start if key else "")):
+                            ("session_break", break_start if key else ""),
+                            ("auto_run", "|".join(run) if run else "")):
             store.set_state(name, value)
+        if auto_started:
+            store.set_state("session_since", since)
+            store.set_state("session_auto", "1")
         return activities

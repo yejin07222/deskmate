@@ -254,6 +254,14 @@ class Store:
             "SELECT ts FROM activity WHERE todo_key = ? AND ts <= ? ORDER BY ts",
             (key, to_text(until)))]
 
+    def task_tick_counts(self, today, monday) -> list[tuple]:
+        """[(할 일 key, 오늘 틱 수, 이번 주 틱 수, 전체 틱 수)]."""
+        with self._lock:
+            return self._db.execute(
+                "SELECT todo_key, SUM(ts >= ?), SUM(ts >= ?), COUNT(*) FROM activity "
+                "WHERE category = 'task' AND todo_key IS NOT NULL GROUP BY todo_key",
+                (to_text(today), to_text(monday))).fetchall()
+
     def assignment_url(self, key) -> str | None:
         source, _, number = key.partition(":")
         if source != "lms":
