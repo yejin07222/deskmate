@@ -982,7 +982,8 @@ REQUIREMENTS.md 22번은 [필수]로 바꾸고 웨일 방문 기록을 넣어 �
 - 할 일은 실제 key 대신 `T1`, `T2`…로 보낸다.
 
 #### LLM (`llm.py`)
-- 설정: `llm_provider = "ollama" | "anthropic"`(기본 `"ollama"`, 다른 값은 `ConfigError`), `llm_model = ""`(비우면 제공자 기본값: Ollama `gemma3:4b`, Anthropic `claude-haiku-5-5`), `ollama_url = "http://127.0.0.1:11434"`.
+- 설정: `llm_provider = "ollama" | "anthropic"`(기본 `"ollama"`, 다른 값은 `ConfigError`), `llm_model = ""`(비우면 제공자 기본값: Ollama `gemma3:4b`, Anthropic `claude-haiku-5-5`), `ollama_url = "http://127.0.0.1:11434"`, `ollama_keep_alive = "30s"`.
+  - `ollama_keep_alive`는 Ollama 요청의 `keep_alive`로 보낸다. 답한 뒤 그 시간이 지나면 모델이 메모리에서 내려간다(메모리 8GB 노트북에서 브라우저가 끊기지 않게). `"0"`(바로 내림)이나 `숫자+ms|s|m|h`만 받고, 다른 값은 `ConfigError`.
 - **Ollama (기본):** 새 패키지 없이 `urllib`로 `POST /api/chat`. `stream: false`, `format`에 JSON 스키마, `options`에 `temperature: 0`과 짧은 `num_predict`. 제한 시간 60초. 키는 읽지도 보내지도 않는다.
   - 주소는 `http://127.0.0.1:<포트>`만 허용한다(`localhost`, 다른 IP, https, 사용자 정보, 경로가 있으면 `ConfigError`). 리다이렉트는 따라가지 않고, 시스템 프록시를 쓰지 않는다.
   - 서버가 안 켜져 있음, 시간 초과, 200이 아닌 응답(모델 없음 포함), `done_reason`이 `stop`이 아님, 형식이 틀림 → "LLM 없음".
