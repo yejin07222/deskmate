@@ -32,6 +32,7 @@ def test_audio_error_keeps_only_exception_type(cfg, data_dir, monkeypatch):
     # 실제 윈도우 API 와 실행 중인 기록기를 건드리지 않는다.
     monkeypatch.setattr(winapi, "acquire_single_instance", lambda name: True)
     monkeypatch.setattr(winapi, "HotkeyListener", NoHotkeys)
+    monkeypatch.setattr(winapi, "TrayIcon", NoHotkeys, raising=False)  # 실제 아이콘을 띄우지 않는다
     monkeypatch.setattr(__main__, "_start_web", lambda *args: None)  # 실제 포트를 열지 않는다
     monkeypatch.setattr(AudioProbe, "_sessions", broken_sessions)
     monkeypatch.setattr(Recorder, "run", run_once)
