@@ -4,10 +4,15 @@ import secrets
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs
 
-from . import launcher, resume, todos
+from . import coach, decide, launcher, resume, routine, todos
+from .config import WEEKDAYS
 
 PAGE_TITLE = "DeskMate 할 일"
 MAX_BODY = 4096
+_BUTTONS = (("start", "지금 시작"), ("later", "30분 뒤에"), ("rest", "지금은 쉴래"),
+            ("study", "이건 공부 중이야"), ("stop", "오늘은 그만"))
+_LEVELS = dict(zip(decide.LEVELS, ("조용히", "보통", "빡빡하게")))
+_UNITS = {"daily": "매일", "weekdays": "평일"}
 _HEADERS = {
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": "no-store",
@@ -35,26 +40,63 @@ class App:
             return self._reply(403, "거절")
         if method == "GET" and path == "/":
             return self._reply(200, self._page())
-        if method != "POST" or path not in ("/start", "/resume"):
+        posts = {"/start": self._open, "/resume": self._open, "/react": self._react,
+                 "/level": self._level, "/routine": self._routine}
+        if method != "POST" or path not in posts:
             return self._reply(404, "없음")
 
         form = parse_qs(body.decode("utf-8", "replace"))
         token = form.get("token", [""])[0]
         if not secrets.compare_digest(token.encode(), self.token.encode()):
             return self._reply(403, "거절")
+        fields = {name: values[0] for name, values in form.items()}
+        return posts[path](path, fields, self.clock.now()) or (
+            303, {**_HEADERS, "Location": "/"}, b"")
+
+    def _open(self, path, fields, now):
         # 요청에서는 할 일 key 만 받는다. 열 대상은 저장된 기록에서 정한다.
-        key = form.get("key", [""])[0]
-        now = self.clock.now()
+        key = fields.get("key", "")
         if key not in {t.key for t in self._todos()}:
             return self._reply(404, "없는 할 일")
         self._resolve_urls()
         windows = self.list_windows()
+        coach.accept_by_start(self.store, key, now)
         if path == "/start":
             launcher.launch(self.store, self.cfg, key, now, windows, self.opener,
-                            playing=self.playing() if self.playing else ())
+                            playing=self._playing())
         else:  # 이어하기는 브라우저가 닫힌 경우에만 주소를 연다
             resume.accept(self.store, self.cfg, key, now, windows, self.opener)
-        return 303, {**_HEADERS, "Location": "/"}, b""
+
+    def _playing(self):
+        return self.playing() if self.playing else ()
+
+    def _react(self, path, fields, now):
+        button, number = fields.get("button", ""), _number(fields.get("id"))
+        windows, playing = (), ()
+        if button == "start":
+            self._resolve_urls()
+            windows, playing = self.list_windows(), self._playing()
+        if not coach.react(self.store, self.cfg, number, button, now, windows, self.opener,
+                           playing=playing):
+            return self._reply(404, "답할 수 없는 제안")
+
+    def _level(self, path, fields, now):
+        value = fields.get("level", "")
+        if value not in decide.LEVELS:
+            return self._reply(400, "알 수 없는 관리 정도")
+        coach.set_level(self.store, value)
+
+    def _routine(self, path, fields, now):
+        number, answer = _number(fields.get("id")), fields.get("answer", "")
+        row = next((r for r in self.store.routines() if r["id"] == number), None)
+        if row is None:
+            return self._reply(404, "없는 반복 일")
+        if answer in ("yes", "no") and row["answer"] is None:
+            routine.answer(self.store, number, answer == "yes", now)
+        elif answer == "stop" and row["answer"] == 1:
+            routine.stop(self.store, number, now)
+        else:
+            return self._reply(400, "거절")
 
     def _resolve_urls(self):
         if self.resolve is None:
@@ -71,11 +113,11 @@ class App:
     def _reply(self, status, text):
         return status, dict(_HEADERS), text.encode("utf-8")
 
-    def _form(self, path, key, label):
-        return (f'<form method="post" action="{path}">'
-                f'<input type="hidden" name="token" value="{self.token}">'
-                f'<input type="hidden" name="key" value="{html.escape(key)}">'
-                f'<button>{label}</button></form>')
+    def _form(self, path, label, **values):
+        hidden = "".join(
+            f'<input type="hidden" name="{name}" value="{html.escape(str(value))}">'
+            for name, value in {"token": self.token, **values}.items())
+        return f'<form method="post" action="{path}">{hidden}<button>{label}</button></form>'
 
     def _line(self, todo):
         text = html.escape(todo.title)
@@ -83,13 +125,45 @@ class App:
             text += f" ({html.escape(todo.course)})"
         if todo.due:
             text += f" · {todo.due:%m-%d %H:%M}"
-        return f"<li>{text}{self._form('/start', todo.key, '시작')}</li>"
+        return f"<li>{text}{self._form('/start', '시작', key=todo.key)}</li>"
 
     def _page(self):
         lines = "".join(self._line(t) for t in self._todos())
         return ('<!doctype html><html lang="ko"><meta charset="utf-8">'
                 f"<title>{PAGE_TITLE}</title><h1>{PAGE_TITLE}</h1>"
-                f"{self._offers()}<ul>{lines}</ul></html>")
+                f"{self._suggestions()}{self._offers()}<ul>{lines}</ul>"
+                f"{self._routines()}{self._levels()}</html>")
+
+    def _suggestions(self):
+        parts = []
+        for row in coach.open_suggestions(self.store, self.clock.now()):
+            buttons = "".join(self._form("/react", label, id=row["id"], button=name)
+                              for name, label in _BUTTONS)
+            parts.append(f"<p>{html.escape(row['message'])}</p>{buttons}")
+        return "".join(parts)
+
+    def _levels(self):
+        current = coach.level(self.store)
+        buttons = "".join(self._form("/level", label, level=value)
+                          for value, label in _LEVELS.items())
+        return f"<h2>관리 정도: {_LEVELS[current]}</h2>{buttons}"
+
+    def _routines(self):
+        lines = []
+        for row in self.store.routines():
+            wanted = row["answer"] is None or (row["answer"] == 1 and row["active"])
+            if not wanted or not routine.allowed(self.store, self.cfg, row):
+                continue
+            unit = _UNITS.get(row["unit"]) or f"{WEEKDAYS[row['weekday']]}요일"
+            name = html.escape(routine.label(self.store, row["kind"], row["value"]))
+            when = f"{row['minute'] // 60:02d}:{row['minute'] % 60:02d}"
+            if row["answer"] is None:
+                buttons = (self._form("/routine", "맞다", id=row["id"], answer="yes")
+                           + self._form("/routine", "아니다", id=row["id"], answer="no"))
+            else:
+                buttons = self._form("/routine", "그만 챙기기", id=row["id"], answer="stop")
+            lines.append(f"<li>{unit} {when} · {name}{buttons}</li>")
+        return f"<h2>반복 일</h2><ul>{''.join(lines)}</ul>" if lines else ""
 
     def _offers(self):
         offer = self.store.latest_resume_offer()
@@ -98,8 +172,16 @@ class App:
         todo = next((t for t in self._todos() if t.key == offer["todo_key"]), None)
         if todo is None or todo.submitted:
             return ""
+        if any(r["kind"] == "resume" and r["target"] == todo.key
+               for r in coach.open_suggestions(self.store, self.clock.now())):
+            return ""  # 위의 제안 버튼으로 충분하다
         return (f"<p>{html.escape(resume.message(todo.title))}</p>"
-                f"{self._form('/resume', todo.key, '다시 열기')}")
+                f"{self._form('/resume', '다시 열기', key=todo.key)}")
+
+
+def _number(text) -> int:
+    """정수가 아니면 없는 id(-1)."""
+    return int(text) if text and text.isascii() and text.isdigit() and len(text) < 19 else -1
 
 
 def make_server(app, port) -> HTTPServer:
