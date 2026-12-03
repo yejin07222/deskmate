@@ -669,3 +669,15 @@ class Store:
         with self._lock, self._db:
             self._db.executemany("INSERT OR IGNORE INTO companions VALUES (?, ?, ?)",
                                  [(to_text(ts), app, reason) for app, reason in marks])
+
+    def add_review(self, ts, kind, target, rule_action, llm_send, reason, message,
+                   suggestion_id=None):
+        with self._lock, self._db:
+            self._db.execute(
+                "INSERT INTO reviews VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (to_text(ts), kind, target, rule_action,
+                 None if llm_send is None else int(llm_send), reason, message, suggestion_id))
+
+    def reviews(self) -> list[dict]:
+        """시간 순."""
+        return self._rows("SELECT * FROM reviews ORDER BY ts, rowid")

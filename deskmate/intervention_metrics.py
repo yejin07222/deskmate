@@ -1,4 +1,11 @@
-"""저장된 기록만으로 합격 기준 4(반복 일)와 5(제안 수락)를 계산한다."""
+"""저장된 기록만으로 합격 기준 4(반복 일)와 5(제안 수락), 개입 검토 결과를 계산한다."""
+from . import routine
+from .classify import STUDY, TASK
+from .coach import todo_key_of
+from .decide import PENDING
+from .store import from_text
+
+DONE_SEC = 60
 MIN_ROUTINES = 5
 MIN_SUGGESTIONS = 20
 EDGE = 10  # 앞뒤로 비교하는 수
@@ -28,3 +35,35 @@ def suggestion_outcomes(store) -> dict:
     return {"total": len(reactions), **counts, "enough": enough,
             "passed": enough and counts["accept"] * 2 >= len(reactions),
             "first10": bad_ratio(reactions[:EDGE]), "last10": bad_ratio(reactions[-EDGE:])}
+
+
+def _did(store, row, interval_sec) -> bool:
+    """검토 뒤 15분 안에 그 일을 1분 이상 했는지. 보낸 것과 막은 것에 같은 잣대."""
+    start = from_text(row["ts"])
+    end = start + PENDING
+    activities = store.activity_between(start, end)
+    key = todo_key_of(store, row["kind"], row["target"])
+    if row["kind"] == "rest":
+        ticks = sum(a.category in (TASK, STUDY) for a in activities)
+    elif key:
+        ticks = sum(a.todo_key == key for a in activities)
+    else:  # 할 일이 아닌 반복 일
+        found = next((r for r in store.routines()
+                      if f"routine:{r['id']}" == row["target"]), None)
+        ticks = sum(
+            found is not None and (found["kind"], found["value"]) in {
+                ("program", r["app"].lower()), ("file", r["file"]),
+                ("site", routine.site_name(r["app"], r["title"]))}
+            for r in store.usage_between(start, end))
+    return ticks * interval_sec >= DONE_SEC
+
+
+def review_outcomes(store, interval_sec=5) -> dict:
+    """막은 수와 보낸 수, 각각 실제로 한 비율. 마감 위험은 세지 않는다."""
+    result = {}
+    for name, value in (("blocked", 0), ("sent", 1)):
+        rows = [r for r in store.reviews() if r["kind"] != "risk" and r["llm_send"] == value]
+        done = sum(_did(store, r, interval_sec) for r in rows)
+        result[name] = len(rows)
+        result[f"{name}_done"] = done / len(rows) if rows else None
+    return result

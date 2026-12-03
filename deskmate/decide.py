@@ -60,6 +60,7 @@ class Context:
     doing: frozenset = frozenset()  # {(종류, 값)}
     resume: tuple | None = None  # (할 일 key, 쉰 초)
     ask: tuple | None = None  # 애매한 지금 화면 (프로그램, 정리한 제목, 추측)
+    held: frozenset = frozenset()  # LLM 검토가 막아 보류 중인 (종류, 대상)
 
 
 @dataclass(frozen=True)
@@ -69,6 +70,7 @@ class Choice:
     target: str | None = None
     situation: str = ""
     reason: str = ""  # 제목 없이 쓴다
+    requested: bool = False  # 내가 "30분 뒤에"로 요청한 재알림
 
 
 def situation(kind, ts, target) -> str:
@@ -178,8 +180,12 @@ def _usable(ctx):
                    and t.due is not None and t.due > ctx.now), key=lambda t: (t.due, t.key))
 
 
-def _choice(ctx, action, kind, target, reason) -> Choice:
-    return Choice(action, kind, target, situation(kind, ctx.now, target), reason)
+def _choice(ctx, action, kind, target, reason, later=None) -> Choice:
+    return Choice(action, kind, target, situation(kind, ctx.now, target), reason, later == "due")
+
+
+def _held(ctx, kind, target, later) -> bool:
+    return later != "due" and (kind, target) in ctx.held
 
 
 def _risk(ctx):
@@ -192,7 +198,7 @@ def _risk(ctx):
         if later != "due" and history and ctx.now - history[-1].ts < timedelta(hours=hours):
             continue
         if at_risk(todo, ctx.spent.get(todo.key, 0), ctx.now, ctx.cfg):
-            return _choice(ctx, NOTIFY, "risk", todo.key, f"마감 위험: {todo.key}")
+            return _choice(ctx, NOTIFY, "risk", todo.key, f"마감 위험: {todo.key}", later)
 
 
 def _routine_day(row, day) -> bool:
@@ -221,6 +227,8 @@ def _routine(ctx):
         later = _later(ctx, history)
         if later == "wait" or _pending(ctx, history) or not _routine_day(row, ctx.now):
             continue
+        if _held(ctx, "routine", target, later):
+            continue
         if later == "due":
             if ctx.now - history[-1].reaction_ts > LATER + timedelta(minutes=ROUTINE_WINDOW_MIN):
                 continue
@@ -233,7 +241,8 @@ def _routine(ctx):
                     and _skip_this_time(ctx, row, history)):
                 continue
         opens = ctx.level == STRICT and _accepted_twice(ctx, "routine", target)
-        return _choice(ctx, OPEN if opens else ASK, "routine", target, f"반복 일 시간: {target}")
+        return _choice(ctx, OPEN if opens else ASK, "routine", target, f"반복 일 시간: {target}",
+                       later)
 
 
 def _next(ctx):
@@ -245,7 +254,7 @@ def _next(ctx):
     key = todos[0].key
     history = _history(ctx, "next", key)
     later = _later(ctx, history)
-    if later == "wait" or _pending(ctx, history):
+    if later == "wait" or _pending(ctx, history) or _held(ctx, "next", key, later):
         return None
     today = sum(p.ts.date() == ctx.now.date() for p in history)
     if today >= NEXT_PER_DAY[tendency(ctx, "next", key)]:
@@ -254,7 +263,7 @@ def _next(ctx):
         return None
     opens = ctx.level == STRICT and _accepted_twice(ctx, "next")
     return _choice(ctx, OPEN if opens else ASK, "next", key,
-                   f"작업 시간대에 하는 일 없음: {key}")
+                   f"작업 시간대에 하는 일 없음: {key}", later)
 
 
 def _planned(ctx) -> bool:
@@ -273,14 +282,18 @@ def _rest(ctx):
     if ctx.level != STRICT or ctx.category != REST or not _planned(ctx):
         return None
     history = _history(ctx, "rest", None)
-    if _later(ctx, history) == "wait" or _pending(ctx, history):
+    later = _later(ctx, history)
+    if later == "wait" or _pending(ctx, history):
         return None
     minutes = REST_MIN[tendency(ctx, "rest", None)]
     if ctx.rest_sec <= minutes * 60:
         return None
     todos = _usable(ctx)
-    return _choice(ctx, NOTIFY, "rest", todos[0].key if todos else None,
-                   f"계획한 작업 시간에 휴식 {minutes}분 초과")
+    target = todos[0].key if todos else None
+    if _held(ctx, "rest", target, later):
+        return None
+    return _choice(ctx, NOTIFY, "rest", target,
+                   f"계획한 작업 시간에 휴식 {minutes}분 초과", later)
 
 
 def _resume(ctx):
@@ -288,12 +301,13 @@ def _resume(ctx):
     if not any(t.key == key and _open_todo(t) for t in ctx.todos):
         return None
     history = _history(ctx, "resume", key)
-    if _later(ctx, history) == "wait" or _pending(ctx, history):
+    later = _later(ctx, history)
+    if later == "wait" or _pending(ctx, history) or _held(ctx, "resume", key, later):
         return None
     if rested < RESUME_MIN[tendency(ctx, "resume", key)] * 60:
         return None
     return _choice(ctx, OPEN if ctx.level == STRICT else ASK, "resume", key,
-                   f"쉬다 돌아옴: {key}")
+                   f"쉬다 돌아옴: {key}", later)
 
 
 def _blocked(ctx) -> str | None:

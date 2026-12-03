@@ -5,7 +5,7 @@ import threading
 from dataclasses import replace
 from datetime import timedelta
 
-from . import control, decide, launcher, lms_sync, resume, routine, session
+from . import control, decide, launcher, lms_sync, resume, review, routine, session
 from .classify import REST, STUDY, TASK
 from .decide import ASK, NONE, OPEN
 from .judge import open_todos, title_key
@@ -197,11 +197,11 @@ class Coach:
     """lms 가 None 이면 LMS 과제는 확인할 수 없어 보내지 않는다."""
 
     def __init__(self, store, cfg, clock, notify, opener, list_windows=lambda: (), lms=None,
-                 enabled=lambda: True, judge=None):
+                 enabled=lambda: True, judge=None, llm=None):
         self.store, self.cfg, self.clock = store, cfg, clock
         self.notify, self.opener = notify, opener
         self.list_windows, self.lms, self.enabled = list_windows, lms, enabled
-        self.judge = judge
+        self.judge, self.llm = judge, llm
         self._lock = threading.Lock()  # 1분 확인과 이어하기가 겹치지 않게
         self._checked_at = None
         self._verified = {}  # 과목 id: 확인한 시각
@@ -255,8 +255,12 @@ class Coach:
         if asked and activity.category in (STUDY, REST):
             ask = (asked["app"], asked["title"], activity.category)
 
+        held = frozenset(
+            (r["kind"], r["target"]) for r in store.reviews()
+            if r["llm_send"] == 0 and now - from_text(r["ts"]) < review.HOLD)
+
         return decide.Context(
-            ask=ask, now=now, cfg=cfg, level=level(store), todos=tuple(todos),
+            held=held, ask=ask, now=now, cfg=cfg, level=level(store), todos=tuple(todos),
             spent={t.key: len(store.task_ticks(t.key, now)) * cfg.interval_sec for t in todos},
             category=activity.category if activity else None,
             # 최근 기록이 없으면 앞에 있는지 알 수 없다.
@@ -311,14 +315,48 @@ class Coach:
 
     def _check(self, now, returned=None):
         context, choice = self._choose(now, returned)
-        number = None
+        number, action, reason = None, choice.action, choice.reason
         if choice.action != NONE:
-            number = self._send(context, choice, returned)
+            reviewed = self._review(context, choice)
+            if reviewed is not None and reviewed["send"] is False:
+                self.store.add_review(now, choice.kind, choice.target, choice.action, False,
+                                      reviewed["reason"], reviewed["message"])
+                action, reason = NONE, f"LLM 검토: 보류 ({choice.reason})"
+            elif control.is_paused(self.store):  # LLM 을 기다리는 동안 멈췄다
+                action, reason = NONE, "일시정지"
+            else:
+                number = self._send(context, choice, returned, reviewed)
         observed = {"category": context.category, "presence": context.presence,
                     "rest_min": int(context.rest_sec // 60), "level": context.level,
                     "recent_alerts": decide.recent_count(context),
                     "hand_study": context.hand_study}
-        self.store.add_decision(now, json.dumps(observed), choice.action, choice.reason, number)
+        self.store.add_decision(now, json.dumps(observed), action, reason, number)
+
+    def _name(self, context, choice) -> str | None:
+        if choice.kind == "routine":
+            row = _routine_of(self.store, choice.target)
+            return routine.label(self.store, row["kind"], row["value"])
+        return next((t.title for t in context.todos if t.key == choice.target), None)
+
+    def _review(self, context, choice) -> dict | None:
+        """{"send": True|False|None, "reason", "message"}. LLM 이 없으면 None.
+
+        send 가 None 인 마감 위험은 문장만 받는다. 되묻기와 내가 요청한 재알림은 검토하지 않는다.
+        """
+        if self.llm is None or choice.kind == "classify":
+            return None
+        risk = choice.kind == "risk"
+        if choice.requested and not risk:
+            return None
+        name = self._name(context, choice)
+        answer = self.llm.ask(
+            "message" if risk else "review",
+            review.payload(self.cfg, context, choice, name),
+            review.MESSAGE_SCHEMA if risk else review.REVIEW_SCHEMA)
+        if answer is None:
+            return None
+        return {"send": None if risk else answer["send"], "reason": answer.get("reason"),
+                "message": answer["message"]}
 
     def _message(self, context, choice) -> str:
         if choice.kind == "classify":
@@ -335,9 +373,12 @@ class Coach:
             return resume.message(title)
         return f"쉰 지 {int(context.rest_sec // 60)}분 됐어요. 다시 시작할까요?"
 
-    def _send(self, context, choice, returned) -> int:
+    def _send(self, context, choice, returned, reviewed=None) -> int:
         now = context.now
         message = self._message(context, choice)
+        if reviewed:
+            message = review.sentence(
+                reviewed["message"], self._name(context, choice)) or message
         target = choice.target
         if choice.kind == "classify":  # 답을 반영할 구간까지 남긴다
             since = self.judge.question(now)
@@ -349,6 +390,10 @@ class Coach:
         number = self.store.add_suggestion(
             ts=to_text(now), kind=choice.kind, situation=choice.situation, target=target,
             action=choice.action, level=context.level, message=message, delivery="sent")
+        if reviewed:
+            self.store.add_review(now, choice.kind, choice.target, choice.action,
+                                  reviewed["send"], reviewed["reason"], reviewed["message"],
+                                  number)
         if choice.action == OPEN:
             try:
                 launched = _open_target(self.store, self.cfg, choice.kind, choice.target, now,
