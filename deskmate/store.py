@@ -590,3 +590,23 @@ class Store:
                 raise sqlite3.OperationalError(
                     "다른 프로세스가 DB를 쓰는 중이라 WAL을 비우지 못함. 다시 실행해 주세요.")
         return counts
+
+    def llm_call_count(self, day: str) -> int:
+        return self._rows("SELECT COUNT(*) AS n FROM llm_calls WHERE substr(ts, 1, 10) = ?",
+                          (day,))[0]["n"]
+
+    def add_llm_call(self, ts, purpose, model, sent) -> int:
+        with self._lock, self._db:
+            return self._db.execute(
+                "INSERT INTO llm_calls (ts, purpose, model, sent, outcome) "
+                "VALUES (?, ?, ?, ?, 'pending')", (ts, purpose, model, sent)).lastrowid
+
+    def finish_llm_call(self, number, received, reason, outcome):
+        with self._lock, self._db:
+            self._db.execute(
+                "UPDATE llm_calls SET received = ?, reason = ?, outcome = ? WHERE id = ?",
+                (received, reason, outcome, number))
+
+    def llm_calls(self, limit=50) -> list[dict]:
+        """최근 것부터."""
+        return self._rows("SELECT * FROM llm_calls ORDER BY id DESC LIMIT ?", (limit,))
