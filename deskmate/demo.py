@@ -178,7 +178,7 @@ class DemoApp(web.App):
         return 303, {**web._HEADERS, "Location": "/"}, b""
 
     def _page(self):
-        return super()._page().replace("</h1>", "</h1>" + self._panel(), 1)
+        return super()._page().replace("</header>", "</header>" + self._panel(), 1)
 
     def _panel(self):
         now = self.clock.now()

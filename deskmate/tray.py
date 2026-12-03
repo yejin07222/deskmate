@@ -15,6 +15,12 @@ class Controls:
         pause = "다시 시작" if control.is_paused(self.store) else "일시정지"
         return [(OPEN, "할 일 열기", self.open_page is not None), (PAUSE, pause, True)]
 
+    def icon(self) -> str:
+        """assets/icons/ 의 이름. 일시정지가 공부 모드보다 앞선다."""
+        if control.is_paused(self.store):
+            return "tray_pause"
+        return "tray_study" if control.is_hand_study(self.store) else "tray_rec"
+
     def run(self, command):
         if command == OPEN and self.open_page is not None:
             self.open_page()

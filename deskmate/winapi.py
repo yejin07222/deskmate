@@ -2,6 +2,7 @@
 import ctypes
 import threading
 from ctypes import wintypes
+from pathlib import Path
 
 from . import tray
 from .models import Sample, Window
@@ -14,6 +15,9 @@ _DESKTOP_SWITCHDESKTOP = 0x0100
 _ERROR_ALREADY_EXISTS = 183
 _GWL_EXSTYLE, _WS_EX_TOOLWINDOW, _DWMWA_CLOAKED = -20, 0x80, 14
 _SHELL_CLASSES = ("Progman", "WorkerW", "Shell_TrayWnd")
+_ICON_DIR = Path(__file__).resolve().parents[1] / "assets" / "icons"
+_ICON_TIMER, _ICON_MS = 2, 2000
+_NIM_MODIFY, _IMAGE_ICON, _LR_LOADFROMFILE, _SM_CXSMICON = 1, 1, 0x10, 49
 
 
 def parse_hotkey(text: str) -> tuple[int, int]:
@@ -162,6 +166,22 @@ def _is_cloaked(hwnd) -> bool:
     ctypes.WinDLL("dwmapi").DwmGetWindowAttribute(
         wintypes.HWND(hwnd), _DWMWA_CLOAKED, ctypes.byref(cloaked), ctypes.sizeof(cloaked))
     return bool(cloaked.value)
+
+
+def focus_window(title: str) -> bool:
+    """제목이 정확히 같은 보이는 창을 앞으로. 없으면 False. (브라우저 탭은 제목 뒤가 더 붙는다.)"""
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.FindWindowW.argtypes, user32.FindWindowW.restype = [wintypes.LPCWSTR] * 2, wintypes.HWND
+    for name in ("IsIconic", "IsWindowVisible", "SetForegroundWindow"):
+        getattr(user32, name).argtypes = [wintypes.HWND]
+    user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    hwnd = user32.FindWindowW(None, title)
+    if not hwnd or not user32.IsWindowVisible(hwnd):
+        return False
+    if user32.IsIconic(hwnd):
+        user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+    user32.SetForegroundWindow(hwnd)
+    return True
 
 
 def list_windows(skip_title: str = "") -> tuple[Window, ...]:
@@ -318,6 +338,7 @@ class TrayIcon:
         self.on_error = on_error
         self.tooltip = tooltip
         self.added = False
+        self._icons = {}
         self._hwnd = None
         self._thread = None
         self._ready = threading.Event()
@@ -383,6 +404,9 @@ class TrayIcon:
             "SetTimer": ([hwnd, wparam, uint, ctypes.c_void_p], wparam),
             "KillTimer": ([hwnd, wparam], wintypes.BOOL),
             "LoadIconW": ([wintypes.HINSTANCE, ctypes.c_void_p], handle),
+            "LoadImageW": ([wintypes.HINSTANCE, text, uint, ctypes.c_int, ctypes.c_int, uint],
+                           handle),
+            "GetSystemMetrics": ([ctypes.c_int], ctypes.c_int),
             "CreatePopupMenu": ([], handle),
             "AppendMenuW": ([handle, uint, wparam, text], wintypes.BOOL),
             "TrackPopupMenu": ([handle, uint, ctypes.c_int, ctypes.c_int, ctypes.c_int, hwnd,
@@ -418,8 +442,26 @@ class TrayIcon:
         self._data = _NOTIFYICONDATAW(
             cbSize=ctypes.sizeof(_NOTIFYICONDATAW), hWnd=self._hwnd, uID=1,
             uFlags=_NIF_MESSAGE | _NIF_ICON | _NIF_TIP, uCallbackMessage=_WM_TRAY,
-            hIcon=user32.LoadIconW(None, _IDI_APPLICATION), szTip=self.tooltip)
+            hIcon=self._load_icon(), szTip=self.tooltip)
         self._add()
+        user32.SetTimer(self._hwnd, _ICON_TIMER, _ICON_MS, None)
+
+    def _load_icon(self):
+        """상태에 맞는 아이콘. 파일을 못 읽으면 윈도우 기본 아이콘."""
+        name = self.controls.icon()
+        if name not in self._icons:
+            size = self._user32.GetSystemMetrics(_SM_CXSMICON)
+            self._icons[name] = self._user32.LoadImageW(
+                None, str(_ICON_DIR / f"{name}.ico"), _IMAGE_ICON, size, size, _LR_LOADFROMFILE)
+        return self._icons[name] or self._user32.LoadIconW(None, _IDI_APPLICATION)
+
+    def _refresh_icon(self):
+        """단축키나 CLI 로 상태가 바뀌어도 따라간다."""
+        icon = self._load_icon()
+        if icon != self._data.hIcon:
+            self._data.hIcon = icon
+            if self.added:
+                self._shell32.Shell_NotifyIconW(_NIM_MODIFY, ctypes.byref(self._data))
 
     def _add(self):
         self.added = bool(self._shell32.Shell_NotifyIconW(_NIM_ADD, ctypes.byref(self._data)))
@@ -435,6 +477,9 @@ class TrayIcon:
                     self.controls.run(tray.OPEN)
                 elif lparam == _WM_RBUTTONUP:
                     self._show_menu()
+                return 0
+            if message == _WM_TIMER and wparam == _ICON_TIMER:
+                self._refresh_icon()
                 return 0
             if message == self._taskbar_created or (message == _WM_TIMER and not self.added):
                 self._add()

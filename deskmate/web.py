@@ -1,16 +1,16 @@
-"""할 일 목록, 추가, "시작" 버튼이 있는 로컬 페이지 (요구사항 13, 21, 39). 127.0.0.1 에만 연다."""
-import base64
+"""DeskMate 창의 화면과 버튼 (요구사항 13, 21, 39, DESIGN.md). 127.0.0.1 에만 연다."""
 import hashlib
 import html
 import json
+import os
 import secrets
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
-from . import (coach, control, decide, environment, judge, labels, launcher, resume,
-               routine, session, todos, totals)
-from .config import WEEKDAYS
+from . import (__version__, coach, control, decide, environment, history, judge, labels,
+               launcher, page, resume, routine, session, todos, totals)
+from .config import CONFIG_PATH, PROJECT_ROOT, WEEKDAYS
 from .privacy import has_excluded_word
 from .store import from_text, to_text
 
@@ -22,24 +22,23 @@ _BUTTONS = (("start", "지금 시작"), ("later", "30분 뒤에"), ("rest", "지
 _ASK_BUTTONS = (("yes", "맞다"), ("no", "아니다"))
 _LEVELS = dict(zip(decide.LEVELS, ("조용히", "보통", "빡빡하게")))
 _FIRST_TIME = "처음이라 열 게 없어요. 이제부터 기억할게요"
-# 지난 분을 올린다. 서버와 브라우저의 시계 차이를 타지 않게 지난 초에서 이어 센다.
-_SCRIPT = ('const e=document.getElementById("min");'
-           'const t=Date.now()-e.dataset.sec*1000;'
-           'setInterval(()=>{e.textContent=Math.floor((Date.now()-t)/60000)},1000)')
-_SCRIPT_HASH = base64.b64encode(hashlib.sha256(_SCRIPT.encode()).digest()).decode()
 _UNITS = {"daily": "매일", "weekdays": "평일"}
 _HEADERS = {
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": "no-store",
     # 다른 페이지가 틀에 넣고 버튼을 누르게 하지 못하게 한다.
     "X-Frame-Options": "DENY",
-    "Content-Security-Policy": (f"default-src 'none'; script-src 'sha256-{_SCRIPT_HASH}'; "
-                                "form-action 'self'; frame-ancestors 'none'"),
+    "Content-Security-Policy": page.POLICY,
 }
+_FONT = PROJECT_ROOT / "assets" / "fonts" / "neodgm.woff2"
+_FONT_LICENSE = PROJECT_ROOT / "assets" / "fonts" / "LICENSE.txt"
 
 
 class App:
-    def __init__(self, store, cfg, clock, opener, list_windows, resolve=None, playing=None):
+    def __init__(self, store, cfg, clock, opener, list_windows, resolve=None, playing=None,
+                 llm_on=None, config_path=CONFIG_PATH):
+        self.llm_on = llm_on  # 로컬 AI 를 쓸 수 있는지. 모르면 None
+        self.config_path = config_path  # 열기만 하고 읽지 않는다
         self.resolve = resolve  # 열기 전에 주소를 찾는다
         self.playing = playing  # () -> 재생 중인 MediaSession
         self.store = store
@@ -55,17 +54,23 @@ class App:
         # 다른 이름으로 들어온 요청(DNS 바꿔치기)은 거절한다.
         if headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
             return 403, dict(_HEADERS), "거절".encode()
-        if method == "GET" and path == "/":
-            return self._reply(200, self._page())
-        if method == "GET" and path == "/decisions":
-            return self._reply(200, self._decisions())
-        if method == "GET" and path == "/label":
-            return self._reply(200, self._label_page())
+        pages = {"/": self._page, "/decisions": self._decisions, "/label": self._label_page,
+                 "/settings": self._settings, "/wipe": self._wipe_page,
+                 "/help/hotkeys": self._help_hotkeys, "/help/records": self._help_records,
+                 "/help/about": self._help_about}
+        if method == "GET" and path in pages:
+            return self._reply(200, pages[path]())
+        if method == "GET" and path == "/state":
+            return 200, {**_HEADERS, "Content-Type": "text/plain"}, self._state().encode()
+        if method == "GET" and path == "/font":
+            return 200, {**_HEADERS, "Content-Type": "font/woff2"}, _FONT.read_bytes()
         posts = {"/start": self._open, "/resume": self._open, "/react": self._react,
                  "/level": self._level, "/routine": self._routine,
                  "/add": self._add, "/quick": self._quick,
                  "/finish": self._finish, "/study_off": self._study_off,
-                 "/label": self._label, "/label/sample": self._label_sample}
+                 "/label": self._label, "/label/sample": self._label_sample,
+                 "/done": self._done, "/undo": self._done, "/pause": self._pause,
+                 "/config": self._config, "/wipe": self._wipe}
         if method != "POST" or path not in posts:
             return self._reply(404, "없음")
 
@@ -82,6 +87,8 @@ class App:
             self.store.add_event(self.clock.now(), "web_error", type(e).__name__)
             return self._reply(500, f"처리하지 못했어요 (오류: {type(e).__name__})")
         back = "/label" if path.startswith("/label") else "/"
+        if path in ("/pause", "/config") or fields.get("back") == "settings":
+            back = "/settings"
         return refused or (303, {**_HEADERS, "Location": back}, b"")
 
     def _open(self, path, fields, now):
@@ -204,74 +211,261 @@ class App:
             text = self._document(f'<p>{html.escape(text)}</p><a href="/">새로고침</a>')
         return status, dict(_HEADERS), text.encode("utf-8")
 
-    def _document(self, body):
+    def _document(self, body, state=""):
+        data = f' data-state="{state}"' if state else ""
         return ('<!doctype html><html lang="ko"><meta charset="utf-8">'
-                f"<title>{PAGE_TITLE}</title><h1>{PAGE_TITLE}</h1>{body}</html>")
+                '<meta name="viewport" content="width=device-width">'
+                f"<title>{PAGE_TITLE}</title><style>{page.STYLE}</style><body{data}>"
+                '<header><h1>DeskMate</h1><a href="/settings" aria-label="설정">⚙</a></header>'
+                f"{body}<script>{page.SCRIPT}</script></body></html>")
 
-    def _form(self, path, label, inputs="", **values):
+    def _form(self, path, label, inputs="", kind="", aria="", **values):
         hidden = "".join(
             f'<input type="hidden" name="{name}" value="{html.escape(str(value))}">'
             for name, value in {"token": self.token, **values}.items())
+        attrs = (f' class="{kind}"' if kind else "") + (f' aria-label="{aria}"' if aria else "")
         return (f'<form method="post" action="{path}">{hidden}{inputs}'
-                f"<button>{label}</button></form>")
+                f"<button{attrs}>{label}</button></form>")
 
     def _add_forms(self):
         options = "".join(f'<option value="{name}">{name}</option>'
                           for name in map(html.escape, self.store.course_names()))
-        add = ('<label>제목 <input name="title" required maxlength="200"></label> '
-               '<label>마감 <input type="date" name="date"></label> '
-               '<input type="time" name="time" aria-label="마감 시각"> '
+        add = ('<label>제목 <input name="title" required maxlength="200"></label>'
+               '<label>마감 <input type="date" name="date"></label>'
+               '<input type="time" name="time" aria-label="마감 시각">'
                '<label>과목 <select name="course"><option value="">없음</option>'
-               f"{options}</select></label> ")
-        quick = ('<label>제목(비워도 됨) <input name="title" maxlength="200"></label> '
-                 '<label><input type="checkbox" name="study" value="1"> 공부 모드도 켜기</label> ')
-        return (f"{self._form('/quick', '그냥 공부 시작', quick)}"
-                f"<h2>할 일 추가</h2>{self._form('/add', '추가', add)}")
+               f"{options}</select></label>")
+        quick = ('<label>제목(비워도 됨) <input name="title" maxlength="200"></label>'
+                 '<label><input type="checkbox" name="study" value="1"> 공부 모드도 켜기</label>')
+        return ('<nav class="actions">'
+                f'<details><summary>+ 추가</summary>{self._form("/add", "추가", add)}</details>'
+                "<details><summary>그냥 공부 시작</summary>"
+                f'{self._form("/quick", "그냥 공부 시작", quick, kind="go")}</details></nav>')
 
-    def _line(self, todo, current, spent):
-        text = html.escape(todo.title)
-        if todo.kind == todos.TEMP:
-            text += " [임시]"
-        if todo.course:
-            text += f" ({html.escape(todo.course)})"
+    def _check(self, todo):
+        path, mark, aria = (("/undo", "☑", "완료 해제") if todo.done
+                            else ("/done", "☐", "완료"))
+        return self._form(path, mark, kind="check", aria=aria, key=todo.key)
+
+    def _chips(self, key):
+        """[시작]으로 열릴 것의 이름."""
+        env = environment.build(self.store, key, self.clock.now(), self.cfg.interval_sec)
+        titles = {history.canonical(r["url"]): r["title"]
+                  for r in self.store.web_tabs(key) if r["url"]}
+        names = []
+        for (kind, value), _ in launcher.targets(self.store, self.cfg, env):
+            if kind == "url":
+                name = "LMS 과제"
+            elif kind == "web":
+                name = titles.get(value) or urlsplit(value).hostname
+            else:
+                name = value[:-4] if kind == "program" else value
+            if has_excluded_word(name, self.cfg.exclude_words):
+                name = urlsplit(value).hostname if kind == "web" else None
+            if name:
+                names.append(f'<span class="chip">{html.escape(name)}</span>')
+        return f'<span class="chips">{"".join(names) or "아직 배운 창 없음"}</span>'
+
+    def _line(self, todo, current, spent, resuming):
+        now = self.clock.now()
+        notes = ["아까 하던 것"] if todo.key == resuming else []
+        urgent = ""
         if todo.due:
-            text += f" · {todo.due:%m-%d %H:%M}"
-        if todo.key == current:
-            text = f"<mark><strong>▶ {text}</strong></mark>"
+            days = (todo.due.date() - now.date()).days
+            left = "D-day" if days == 0 else f"D-{days}" if days > 0 else f"D+{-days}"
+            if todo.due - now < timedelta(days=1):
+                urgent = ' class="urgent"'
+            notes.append(f"<span{urgent}>{left}</span> {todo.due:%m-%d %H:%M}")
+        if todo.course:
+            notes.append(html.escape(todo.course))
+        if todo.key.startswith("my:") and todo.kind != todos.TEMP:
+            notes.append("직접 추가")
+        marker = "▶ " if todo.key == current else ""
+        tag = " [임시]" if todo.kind == todos.TEMP else ""
+        week_total = ""
         if spent:
             _, week, total = spent
-            text += (f" <small>이번 주 {totals.duration(week)} · "
-                     f"총 {totals.duration(total)}</small>")
-        return f"<li>{text}{self._form('/start', '시작', key=todo.key)}</li>"
+            week_total = (f"<small>이번 주 {totals.duration(week)} · "
+                          f"총 {totals.duration(total)}</small>")
+        button = chips = ""
+        if not todo.done:
+            path, label = (("/resume", "이어하기") if todo.key == resuming
+                           else ("/start", "시작"))
+            button = self._form(path, label, kind="go", key=todo.key)
+            chips = self._chips(todo.key)
+        classes = "todo" + (" current" if todo.key == current else "") + (
+            " done" if todo.done else "")
+        return (f'<li class="{classes}">{self._check(todo)}<div class="info" tabindex="0">'
+                f'{marker}<span class="title">{html.escape(todo.title)}</span>{tag}'
+                f'<span class="note">{" · ".join(notes)}</span>{week_total}{chips}</div>'
+                f"{button}</li>")
 
-    def _now(self, items, current, spent):
-        """맨 위: 알림 문구, 지금 하는 일, 공부 모드."""
-        notice, self._notice = self._notice, ""
-        parts = [f"<p><strong>{html.escape(notice)}</strong></p>"] if notice else []
-        todo = next((t for t in items if t.key == current), None)
+    def _status_text(self) -> str:
+        now = self.clock.now()
+        if control.is_paused(self.store):
+            return "일시정지 중"
+        last = self.store.activity_between(now - timedelta(minutes=1), now)
+        category = last[-1].category if last else None
+        return {"rest": "쉬는 중", "away": "자리 비움", "study": "공부 중"}.get(category, "")
+
+    def _timer(self, todo, spent):
+        """맨 위 칸: 지금 하는 일, 없으면 공부 시간."""
         if todo:
             since = from_text(self.store.get_state("session_since"))
             seconds = max(0, int((self.clock.now() - since).total_seconds()))
-            today, week, total = map(totals.duration, spent.get(current, totals.NONE))
-            auto = "<br>자동으로 시작됨" if session.is_auto(self.store) else ""
-            parts.append(
-                f"<p>지금 하는 일: {html.escape(todo.title)} · "
-                f'<span id="min" data-sec="{seconds}">{seconds // 60}</span>분째'
-                f" · 오늘 {today} · 이번 주 {week} · 총 {total}{auto}</p>"
-                f"{self._form('/finish', '끝내기', key=todo.key)}<script>{_SCRIPT}</script>")
+            today, week, total = map(totals.duration, spent.get(todo.key, totals.NONE))
+            auto = "<p>자동으로 시작됨</p>" if session.is_auto(self.store) else ""
+            paused = "<p>일시정지 중</p>" if control.is_paused(self.store) else ""
+            clock = f"{seconds // 3600:02d}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
+            return (f'<p class="now">{html.escape(todo.title)}</p>{auto}{paused}'
+                    f'<p id="timer" data-sec="{seconds}">{clock}</p>'
+                    f'<p class="sub">오늘 {today} · 이번 주 {week} · 총 {total}</p>')
+        now = self.clock.now()
+        today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        ticks = self.store.study_ticks(today, today - timedelta(days=today.weekday()))
+        studied = [f"{n * self.cfg.interval_sec // 3600}:"
+                   f"{n * self.cfg.interval_sec // 60 % 60:02d}" for n in ticks]
+        status = self._status_text()
+        return ('<p class="now">지금 하는 일 없음</p>'
+                + (f"<p>{status}</p>" if status else "")
+                + '<p class="clock">00:00:00</p>'
+                f'<p class="sub">오늘 {studied[0]} · 이번 주 {studied[1]}</p>')
+
+    def _top(self, items, current, spent):
+        """알림 문구, 질문 또는 타이머, 끝내기, 공부 모드."""
+        notice, self._notice = self._notice, ""
+        parts = [f'<p class="notice">{html.escape(notice)}</p>'] if notice else []
+        todo = next((t for t in items if t.key == current), None)
+        # 15분이면 닫히는 제안만 타이머 자리를 쓴다. 답할 때까지 남는 것은 그 아래에 둔다.
+        parts.append(self._suggestions() or self._timer(todo, spent))
+        if todo:
+            parts.append(self._form("/finish", "끝내기", key=todo.key))
         if control.is_hand_study(self.store):
-            parts.append(f"<p>공부 모드 켜짐</p>{self._form('/study_off', '끄기')}")
-        return "".join(parts)
+            parts.append(f'<p>공부 모드 중</p>{self._form("/study_off", "끄기")}')
+        parts += [self._offers(), self._candidates()]
+        return f'<section id="top">{"".join(parts)}</section>'
+
+    def _listed(self):
+        """(남은 일, 오늘 직접 체크한 일)."""
+        now = self.clock.now()
+        marks = self.store.done_marks()
+        checked = [t for t in todos.list_todos(self.store, include_done=True, now=now)
+                   if t.done and t.key in marks and marks[t.key][0]
+                   and from_text(marks[t.key][1]).date() == now.date()]
+        return self._todos(), checked
+
+    def _resuming(self, items) -> str | None:
+        offer = self.store.latest_resume_offer()
+        todo = offer and next((t for t in items if t.key == offer["todo_key"]), None)
+        return todo.key if todo and not todo.submitted else None
 
     def _page(self):
-        items, current = self._todos(), session.current(self.store)
+        items, checked = self._listed()
+        current = session.current(self.store)
         spent = totals.by_task(self.store, self.cfg, self.clock.now())
-        lines = "".join(self._line(t, current, spent.get(t.key)) for t in items)
+        resuming = self._resuming(items)
+        ordered = sorted(items, key=lambda t: t.key != resuming) + checked
+        lines = "".join(self._line(t, current, spent.get(t.key), resuming) for t in ordered)
+        state = self._state()
         return self._document(
-            f"{self._now(items, current, spent)}"
-            f"{self._suggestions()}{self._offers()}<ul>{lines}</ul>{self._add_forms()}"
-            f"{self._routines()}{self._levels()}"
-            '<p><a href="/decisions">결정 기록</a> · <a href="/label">정답 붙이기</a></p>')
+            f"{self._top(items, current, spent)}<ul id=\"todos\">{lines}</ul>"
+            f"{self._add_forms()}<footer>{self._levels()}</footer>", state=state)
+
+    def _state(self) -> str:
+        """화면을 새로 그려야 하는지 보는 값. 내용은 담지 않는다."""
+        items, checked = self._listed()
+        parts = (
+            session.current(self.store), session.is_auto(self.store),
+            control.is_hand_study(self.store), control.is_paused(self.store),
+            self._status_text(), coach.level(self.store), self._resuming(items),
+            [r["id"] for r in coach.open_suggestions(self.store, self.clock.now())],
+            [(t.key, t.title, str(t.due), t.done) for t in items + checked],
+            [(r["id"], r["answer"], r["active"]) for r in self.store.routines()])
+        return hashlib.sha256(repr(parts).encode()).hexdigest()
+
+    def _done(self, path, fields, now):
+        key, done = fields.get("key", ""), path == "/done"
+        items, checked = self._listed()
+        if not any(t.key == key for t in (items if done else checked)):
+            return self._reply(404, "목록에 없는 할 일이에요. 새로고침해 주세요.")
+        with self.store.locked():
+            if done and session.current(self.store) == key:
+                session.stop(self.store, now, self.cfg.interval_sec)
+                control.set_hand_study(self.store, False)
+            todos.set_done(self.store, key, done, now)
+
+    def _pause(self, path, fields, now):
+        control.set_paused(self.store, fields.get("on") == "1", now)
+
+    def _config(self, path, fields, now):
+        if not self.config_path.is_file():
+            return self._reply(404, "설정 파일이 없어요. config.example.toml 을 config.toml 로 "
+                                    "복사해 주세요.")
+        notepad = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "notepad.exe")
+        self.opener(str(self.config_path), notepad)
+
+    def _wipe(self, path, fields, now):
+        if fields.get("confirm") != "1":
+            return self._reply(400, "확인이 필요해요")
+        self.store.wipe_all()
+        self._notice = "기록을 전부 지웠어요"
+
+    def _sub_page(self, title, body, back="/settings"):
+        return self._document(f'<main><p><a href="{back}">← 돌아가기</a></p>'
+                              f"<h2>{title}</h2>{body}</main>")
+
+    def _settings(self):
+        paused = control.is_paused(self.store)
+        synced = self.store.get_lms_state("synced")
+        lms = f"마지막 동기화 {from_text(synced):%m-%d %H:%M}" if synced else "동기화한 적 없음"
+        if not self.cfg.lms_url:
+            lms += " (지금은 LMS 주소가 설정되지 않음)"
+        ai = {True: "켜짐", False: "꺼짐 (규칙만)", None: "알 수 없음"}[self.llm_on]
+        error = self.store.last_llm_error()
+        ai += f" · {html.escape(self.cfg.llm_provider)}"
+        if error:
+            ai += f" · 마지막 오류 {html.escape(error)}"
+        pause = self._form("/pause", "다시 기록" if paused else "일시정지",
+                           on="0" if paused else "1")
+        links = "".join(f'<li><a href="{path}">{name}</a></li>' for path, name in (
+            ("/decisions", "결정 기록"), ("/label", "정답 붙이기"),
+            ("/help/hotkeys", "단축키 안내"), ("/help/records", "무엇을 기록하나요"),
+            ("/help/about", "DeskMate 정보")))
+        return self._sub_page("설정", (
+            f"{self._levels(open_=True)}<h3>기록</h3>{pause}"
+            f"{self._routines()}<h3>설정 파일</h3>{self._form('/config', '설정 파일 열기')}"
+            f'<h3>연결 상태</h3><p>LMS: {lms}</p><p>로컬 AI: {ai}</p><ul>{links}</ul>'
+            '<p><a class="danger" href="/wipe">기록 전부 지우기</a></p>'), back="/")
+
+    def _wipe_page(self):
+        return self._sub_page("기록 전부 지우기", (
+            "<p>사용 기록을 모두 지웁니다. 되돌릴 수 없어요. 직접 넣은 일, 완료 표시, "
+            "LMS 내용은 남습니다.</p>"
+            + self._form("/wipe", "전부 지우기", kind="danger", confirm="1")))
+
+    def _help_hotkeys(self):
+        rows = (("화면 열기", self.cfg.hotkey_open), ("일시정지 / 다시 기록", self.cfg.hotkey_pause),
+                ("공부 모드 켜기 / 끄기", self.cfg.hotkey_hand_study))
+        return self._sub_page("단축키 안내", "<ul>" + "".join(
+            f"<li>{name}: {html.escape(key or '없음')}</li>" for name, key in rows)
+            + "</ul><p>바꾸려면 설정 파일을 고친 뒤 DeskMate를 다시 시작하세요.</p>")
+
+    def _help_records(self):
+        return self._sub_page("무엇을 기록하나요", "<ul>" + "".join(f"<li>{t}</li>" for t in (
+            f"{self.cfg.interval_sec}초마다 시각, 맨 앞 창의 프로그램 이름과 창 제목",
+            "소리를 내는 프로그램과 읽을 수 있으면 그 창 제목",
+            "화면 잠금과 절전은 자리 비움",
+            "할 일을 할 때 열었던 파일 이름과 웨일·크롬 방문 기록의 주소",
+            "제외 목록의 프로그램은 창 제목을 저장하지 않음",
+            "제외 단어에 걸리면 '기록 제외'로만 남김",
+            "기록은 이 컴퓨터의 data 폴더에만 저장",
+            "설정에서 외부 AI를 고르면 가린 제목이 밖으로 나감")) + "</ul>")
+
+    def _help_about(self):
+        license_text = html.escape(_FONT_LICENSE.read_text("utf-8"))
+        return self._sub_page("DeskMate 정보", (
+            f"<p>버전 {__version__}</p><p>글꼴: Neo둥근모 (SIL Open Font License 1.1)</p>"
+            f"<pre>{license_text}</pre>"))
 
     def _decisions(self):
         """최근 결정, 개입 검토, LLM 에 넣은 것과 받은 것."""
@@ -284,7 +478,7 @@ class App:
 
         send = {None: "-", 0: "보류", 1: "보냄"}
         return self._document(
-            '<p><a href="/">할 일</a></p>'
+            '<main><p><a href="/">← 돌아가기</a></p>'
             + table("결정", ("시각", "관찰", "행동", "이유"),
                     [(d["ts"], d["observed"], d["action"], d["reason"])
                      for d in self.store.decisions()])
@@ -293,7 +487,7 @@ class App:
                       r["message"]) for r in self.store.reviews()[::-1][:50]])
             + table("LLM 호출", ("시각", "용도", "모델", "보낸 것", "받은 것", "이유", "결과"),
                     [(c["ts"], c["purpose"], c["model"], c["sent"], c["received"], c["reason"],
-                      c["outcome"]) for c in self.store.llm_calls()]))
+                      c["outcome"]) for c in self.store.llm_calls()]) + "</main>")
 
     def _label_sample(self, path, fields, now):
         if not labels.make_sample(self.store, self.cfg, now):
@@ -307,7 +501,7 @@ class App:
     def _label_page(self):
         """하나씩 보여준다. 시스템의 분류는 보이지 않는다."""
         items = labels.items(self.store)
-        home = '<p><a href="/">할 일</a></p>'
+        home = '<p><a href="/">← 돌아가기</a></p>'
         if not items:
             return self._document(
                 f"{home}<p>기록에서 {labels.SIZE}개를 뽑아 정답을 붙입니다.</p>"
@@ -360,11 +554,11 @@ class App:
         parts = []
         for row in coach.open_suggestions(self.store, self.clock.now()):
             if row["kind"] == "classify":
-                parts.append(self._question(row))
+                parts.append('<p class="sub">물어볼 게 있어요</p>' + self._question(row))
                 continue
             buttons = "".join(self._form("/react", label, id=row["id"], button=name)
                               for name, label in _BUTTONS)
-            parts.append(f"<p>{html.escape(row['message'])}</p>{buttons}")
+            parts.append(f'<p class="sub">제안</p><p>{html.escape(row["message"])}</p>{buttons}')
         return "".join(parts)
 
     def _question(self, row):
@@ -381,14 +575,18 @@ class App:
         return (f"<p>{html.escape(row['message'])}<br>{html.escape(app)} · "
                 f"{html.escape(title)}</p>{buttons}{other}")
 
-    def _levels(self):
+    def _levels(self, open_=False):
         current = coach.level(self.store)
-        buttons = "".join(self._form("/level", label, level=value)
+        extra = {"back": "settings"} if open_ else {}
+        buttons = "".join(self._form("/level", label, level=value, **extra)
                           for value, label in _LEVELS.items())
-        return f"<h2>관리 정도: {_LEVELS[current]}</h2>{buttons}"
+        if open_:
+            return f"<h3>관리 정도: {_LEVELS[current]}</h3>{buttons}"
+        return (f'<details class="level"><summary>관리: {_LEVELS[current]}</summary>'
+                f"{buttons}</details>")
 
-    def _routines(self):
-        lines = []
+    def _routine_rows(self):
+        """(행, 설명) — 답을 기다리거나 챙기는 중인 반복 일."""
         for row in self.store.routines():
             wanted = row["answer"] is None or (row["answer"] == 1 and row["active"])
             if not wanted or not routine.allowed(self.store, self.cfg, row):
@@ -396,25 +594,36 @@ class App:
             unit = _UNITS.get(row["unit"]) or f"{WEEKDAYS[row['weekday']]}요일"
             name = html.escape(routine.label(self.store, row["kind"], row["value"]))
             when = f"{row['minute'] // 60:02d}:{row['minute'] % 60:02d}"
+            yield row, f"{unit} {when} · {name}"
+
+    def _routine_buttons(self, row, **extra):
+        if row["answer"] is None:
+            return (self._form("/routine", "맞다", id=row["id"], answer="yes", **extra)
+                    + self._form("/routine", "아니다", id=row["id"], answer="no", **extra))
+        return self._form("/routine", "그만 챙기기", id=row["id"], answer="stop", **extra)
+
+    def _candidates(self):
+        """메인 창의 질문: 아직 답하지 않은 반복 일 하나. 나머지는 설정에도 있다."""
+        for row, text in self._routine_rows():
             if row["answer"] is None:
-                buttons = (self._form("/routine", "맞다", id=row["id"], answer="yes")
-                           + self._form("/routine", "아니다", id=row["id"], answer="no"))
-            else:
-                buttons = self._form("/routine", "그만 챙기기", id=row["id"], answer="stop")
-            lines.append(f"<li>{unit} {when} · {name}{buttons}</li>")
-        return f"<h2>반복 일</h2><ul>{''.join(lines)}</ul>" if lines else ""
+                return (f'<p class="sub">물어볼 게 있어요 · 반복 일</p><p>{text}</p>'
+                        f"{self._routine_buttons(row)}")
+        return ""
+
+    def _routines(self):
+        lines = "".join(f"<li>{text}{self._routine_buttons(row, back='settings')}</li>"
+                        for row, text in self._routine_rows())
+        return f"<h3>반복 일</h3><ul>{lines or '<li>아직 없음</li>'}</ul>"
 
     def _offers(self):
-        offer = self.store.latest_resume_offer()
-        if offer is None:
+        key = self._resuming(self._todos())
+        if key is None:
             return ""
-        todo = next((t for t in self._todos() if t.key == offer["todo_key"]), None)
-        if todo is None or todo.submitted:
-            return ""
-        if any(r["kind"] == "resume" and r["target"] == todo.key
+        if any(r["kind"] == "resume" and r["target"] == key
                for r in coach.open_suggestions(self.store, self.clock.now())):
             return ""  # 위의 제안 버튼으로 충분하다
-        return (f"<p>{html.escape(resume.message(todo.title))}</p>"
+        todo = next(t for t in self._todos() if t.key == key)
+        return (f'<p class="sub">제안</p><p>{html.escape(resume.message(todo.title))}</p>'
                 f"{self._form('/resume', '다시 열기', key=todo.key)}")
 
 

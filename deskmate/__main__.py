@@ -3,9 +3,10 @@ import argparse
 import sys
 import threading
 from datetime import timedelta
+from pathlib import Path
 
-from . import (autostart, coach, control, evaluate, history, launcher, lms_sync, media, notify,
-               recent_files, supervisor, todos, tray, web)
+from . import (appwindow, autostart, coach, control, evaluate, history, launcher, lms_sync, media,
+               notify, protocol, recent_files, supervisor, todos, tray, web)
 from . import llm as llm_module
 from .canvas import CanvasClient, CanvasError
 from .config import CONFIG_PATH, PROJECT_ROOT, ConfigError, load_config
@@ -52,7 +53,7 @@ def _run(cfg) -> int:
     recorder = Recorder(
         cfg, store, probe, clock, ask=ask_study, judge=Judge(store, cfg, llm=llm),
         recent=lambda: recent_files.read_recent(recent_files.default_recent_folder()))
-    server = _start_web(cfg, store, clock, log, reader)
+    server = _start_web(cfg, store, clock, log, reader, llm.available)
     if server is not None:  # 페이지가 없으면 알림을 눌러도 갈 곳이 없다
         recorder.coach = _coach(cfg, store, clock, winapi, log, recorder.judge, llm)
     open_page = None
@@ -119,7 +120,8 @@ def _coach(cfg, store, clock, winapi, log, judge, llm):
             log("coach_error", type(e).__name__)
     # coach 는 워커 스레드에서 돌므로 알림을 바로 보내고 실패를 기록한다.
     return coach.Coach(
-        store, cfg, clock, notify=lambda message: notify.show_toast(_page_url(cfg), message),
+        store, cfg, clock, notify=lambda message: notify.show_toast(
+            protocol.url(protocol.Registry(), _page_url(cfg)), message),
         opener=_com_open, list_windows=lambda: winapi.list_windows(web.PAGE_TITLE),
         lms=lms, enabled=notify.toasts_enabled, judge=judge, llm=llm)
 
@@ -147,12 +149,15 @@ def _hotkeys(cfg, store, clock, open_page) -> dict:
 
 
 def _open_page(cfg, log):
-    """기본 브라우저로 할 일 페이지를 연다. 단축키·트레이 스레드에서 부른다."""
+    """앱 창으로 화면을 연다. 단축키·트레이 스레드에서 부른다."""
     try:
         import comtypes
 
+        from . import winapi
+
         comtypes.CoInitialize()  # os.startfile 이 쓰는 셸 확장용
-        launcher.os_open(_page_url(cfg))
+        appwindow.show(_page_url(cfg), web.PAGE_TITLE, focus=winapi.focus_window,
+                       fallback=launcher.os_open)
     except OSError as e:
         log("open_page_error", type(e).__name__)
 
@@ -161,7 +166,7 @@ def _page_url(cfg) -> str:
     return f"http://127.0.0.1:{cfg.web_port}/"
 
 
-def _start_web(cfg, store, clock, log, reader):
+def _start_web(cfg, store, clock, log, reader, llm_on=None):
     """페이지 서버를 스레드로 띄운다. 실패해도(포트 사용 중 등) 기록은 계속한다."""
     # comtypes 는 처음 import 한 스레드에서 COM 을 초기화한다. 그 스레드는 메인이어야
     # 최근 파일 읽기가 동작하므로, 서버 스레드를 띄우기 전에 여기서 불러온다.
@@ -172,7 +177,7 @@ def _start_web(cfg, store, clock, log, reader):
     app = web.App(store, cfg, clock, launcher.os_open,
                   lambda: winapi.list_windows(web.PAGE_TITLE),
                   resolve=lambda: history.resolve(store, cfg, clock.now()),
-                  playing=reader.sessions)
+                  playing=reader.sessions, llm_on=llm_on)
     try:
         server = web.make_server(app, cfg.web_port)
     except (OSError, OverflowError) as e:
@@ -318,14 +323,30 @@ def _autostart(command) -> int:
               "autostart-status": autostart.autostart_status}[command]
     result = action()
     print((result.stdout + result.stderr).strip())
+    if result.returncode == 0 and command != "autostart-status":
+        _protocol(command == "install-autostart")
     return result.returncode
+
+
+def _protocol(install):
+    """알림 클릭용 주소를 자동 시작과 함께 등록하고 지운다."""
+    try:
+        if install:
+            protocol.register(protocol.Registry(),
+                              Path(sys.executable).with_name("pythonw.exe"),
+                              PROJECT_ROOT / "scripts" / "open_window.pyw")
+        else:
+            protocol.unregister(protocol.Registry())
+    except (ImportError, OSError) as e:  # 실패해도 알림은 브라우저 탭으로 열린다
+        print(f"알림 클릭용 주소를 바꾸지 못했어요: {type(e).__name__}")
 
 
 def _parser():
     parser = argparse.ArgumentParser(prog="deskmate")
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("run", "supervise", "status", "pause", "resume", "stop",
-                 "install-autostart", "uninstall-autostart", "autostart-status", "sync", "mcp"):
+                 "install-autostart", "uninstall-autostart", "autostart-status", "sync", "mcp",
+                 "open"):
         commands.add_parser(name)
     commands.add_parser("hand-study").add_argument("mode", choices=("on", "off"))
     score = commands.add_parser("eval", help="합격 기준 1~5 계산")
@@ -384,6 +405,9 @@ def main(argv=None) -> int:
         return 2
     if args.command == "run":
         return _run(cfg)
+    if args.command == "open":  # 서버는 돌고 있는 기록기의 것
+        _open_page(cfg, lambda kind, error: None)
+        return 0
 
     if args.command == "wipe" and not args.yes:
         question = ("직접 넣은 일과 완료 표시까지 모두 지울까요? 복구할 수 없습니다."

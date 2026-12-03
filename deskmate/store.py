@@ -262,6 +262,15 @@ class Store:
                 "WHERE category = 'task' AND todo_key IS NOT NULL GROUP BY todo_key",
                 (to_text(today), to_text(monday))).fetchall()
 
+    def study_ticks(self, today, monday) -> tuple[int, int]:
+        """(오늘, 이번 주) 할 일이나 공부로 분류된 틱 수."""
+        with self._lock:
+            row = self._db.execute(
+                "SELECT SUM(ts >= ?), COUNT(*) FROM activity "
+                "WHERE category IN ('task', 'study') AND ts >= ?",
+                (to_text(today), to_text(monday))).fetchone()
+        return row[0] or 0, row[1]
+
     def assignment_url(self, key) -> str | None:
         source, _, number = key.partition(":")
         if source != "lms":
@@ -462,6 +471,10 @@ class Store:
                 "INSERT OR REPLACE INTO announcements VALUES "
                 "(:id, :course_id, :title, :message, :posted_at)",
                 [{**a, "course_id": course_id} for a in announcements])
+
+    def get_lms_state(self, key) -> str | None:
+        rows = self._rows("SELECT value FROM lms_state WHERE key = ?", (key,))
+        return rows[0]["value"] if rows else None
 
     def set_lms_state(self, key, value):
         with self._lock, self._db:

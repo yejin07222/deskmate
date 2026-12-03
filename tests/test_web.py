@@ -61,7 +61,10 @@ def test_page_lists_open_todos_with_escaping(app, cfg, store, clock):
     page = body.decode("utf-8")
     assert status == 200
     assert "&lt;script&gt;" in page and "<script>x" not in page
-    assert "가짜 실험 정리" in page and "끝낸 가짜 일" not in page
+    assert "가짜 실험 정리" in page
+    # 오늘 체크한 일은 [시작] 없이 체크된 줄로만 남는다.
+    done = page[page.index("끝낸 가짜 일"):].split("</li>")[0]
+    assert "완료 해제" in page and ">시작</button>" not in done
     assert page.count(">시작</button>") == 2
 
 
