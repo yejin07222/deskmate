@@ -21,7 +21,7 @@ class SystemClock:
 
 class Recorder:
     def __init__(self, cfg, store, probe, clock, ask=None, recent=None, notify=None,
-                 coach=None):
+                 coach=None, judge=None):
         self.cfg = cfg
         self.store = store
         self.probe = probe
@@ -39,6 +39,7 @@ class Recorder:
         self._media_missing = set()
         self._routine_date = None
         self.coach = coach
+        self.judge = judge
         self._coaching = None
 
     def tick(self) -> Record | None:
@@ -129,7 +130,13 @@ class Recorder:
             name = window_file(app, title, self._files.entries)
             return None if has_excluded_word(name, self.cfg.exclude_words) else name
 
-        return session.process(self.store, self.cfg, records, name_of)
+        activities = session.process(self.store, self.cfg, records, name_of)
+        if self.judge is not None:
+            try:
+                activities = self.judge.apply(records, activities)
+            except Exception as e:  # 판단이 실패해도 규칙 결과로 기록은 계속한다
+                self._log_once("judge_error", e)
+        return activities
 
     def _track(self, sample):
         """열린 창과 파일 경로를 남긴다. 일시정지·제외 틱에는 부르지 않는다."""

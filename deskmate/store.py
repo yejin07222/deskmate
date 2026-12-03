@@ -92,6 +92,8 @@ TABLES = ("records", "audio", "events", "state", "idle_questions", "activity", "
           "launches", "launch_items", "resume_offers", "web_tabs",
           "decisions", "suggestions", "routines",
           "judgments", "companions", "llm_calls", "title_answers", "title_cache", "reviews")
+# 앞뒤나 LLM 으로 정한 틱은 작업 환경(20)에 쓰지 않는다.
+_NOT_GUESSED = ("ts NOT IN (SELECT ts FROM judgments WHERE source IN ('llm', 'neighbor'))")
 # 할 일과 LMS 내용. 기본 wipe 는 남기고 wipe --all 만 지운다.
 TODO_TABLES = ("courses", "assignments", "announcements", "tasks", "todo_done", "lms_state",
                "settings")
@@ -225,16 +227,19 @@ class Store:
     def task_file_names(self, key) -> list[str]:
         """연결된 파일과, 그 과제로 분류된 틱에 맨 앞에 온 파일."""
         return [r["name"] for r in self._rows(
-            "SELECT name FROM task_files WHERE todo_key = ? UNION "
-            "SELECT file FROM activity WHERE todo_key = ? AND file IS NOT NULL ORDER BY 1",
+            f"SELECT name FROM task_files WHERE todo_key = ? UNION "
+            "SELECT file FROM activity WHERE todo_key = ? AND file IS NOT NULL "
+            f"AND {_NOT_GUESSED} ORDER BY 1",
             (key, key))]
 
     def task_sound_ticks(self, key) -> tuple[int, dict[str, int]]:
         """(그 과제 틱 수, {프로그램: 그중 소리 낸 틱 수})."""
-        total = self._rows("SELECT COUNT(*) AS n FROM activity WHERE todo_key = ?", (key,))[0]["n"]
+        total = self._rows(f"SELECT COUNT(*) AS n FROM activity WHERE todo_key = ? AND {_NOT_GUESSED}",
+                           (key,))[0]["n"]
         rows = self._rows(
             "SELECT au.app AS app, COUNT(*) AS n FROM audio au "
-            "JOIN activity ac ON ac.ts = au.ts WHERE ac.todo_key = ? GROUP BY au.app", (key,))
+            "JOIN activity ac ON ac.ts = au.ts WHERE ac.todo_key = ? "
+            f"AND ac.{_NOT_GUESSED} GROUP BY au.app", (key,))
         return total, {r["app"].lower(): r["n"] for r in rows}
 
     def task_ticks(self, key, until) -> list[str]:
@@ -610,3 +615,51 @@ class Store:
     def llm_calls(self, limit=50) -> list[dict]:
         """최근 것부터."""
         return self._rows("SELECT * FROM llm_calls ORDER BY id DESC LIMIT ?", (limit,))
+
+    def add_judgments(self, rows):
+        """rows: (ts, 규칙 분류, 규칙 할 일, 규칙 번호, 애매한지)."""
+        with self._lock, self._db:
+            self._db.executemany(
+                "INSERT OR IGNORE INTO judgments VALUES (?, ?, ?, ?, 'rules', ?)",
+                [(to_text(ts), category, key, rule, int(vague))
+                 for ts, category, key, rule, vague in rows])
+
+    def judged_between(self, start, end) -> list[dict]:
+        """틱별 기록, 최종 분류, 판단 출처 (시간 순)."""
+        return self._rows(
+            "SELECT r.ts, r.app, r.title, r.presence, a.category, a.todo_key, j.source, j.vague "
+            "FROM judgments j JOIN records r ON r.ts = j.ts JOIN activity a ON a.ts = j.ts "
+            "WHERE j.ts BETWEEN ? AND ? ORDER BY j.ts", (to_text(start), to_text(end)))
+
+    def set_judged(self, times, category, todo_key, source):
+        """times 는 to_text 문자열. 규칙만의 결과(judgments.rules_*)는 바꾸지 않는다."""
+        with self._lock, self._db:
+            self._db.executemany(
+                "UPDATE activity SET category = ?, todo_key = ? WHERE ts = ?",
+                [(category, todo_key, ts) for ts in times])
+            self._db.executemany(
+                "UPDATE judgments SET source = ? WHERE ts = ?", [(source, ts) for ts in times])
+
+    def title_answer(self, app, title) -> dict | None:
+        rows = self._rows("SELECT * FROM title_answers WHERE app = ? AND title = ?", (app, title))
+        return rows[0] if rows else None
+
+    def title_answers(self) -> list[dict]:
+        """최근 것부터."""
+        return self._rows("SELECT * FROM title_answers ORDER BY ts DESC")
+
+    def save_title_answer(self, app, title, category, todo_key, ts):
+        """category 가 None 이면 "추측이 아니다": 규칙 결과를 두고 다시 묻지 않는다."""
+        with self._lock, self._db:
+            self._db.execute("INSERT OR REPLACE INTO title_answers VALUES (?, ?, ?, ?, ?)",
+                             (app, title, category, todo_key, to_text(ts)))
+
+    def cached_title(self, app, title, model) -> dict | None:
+        rows = self._rows("SELECT * FROM title_cache WHERE app = ? AND title = ? AND model = ?",
+                          (app, title, model))
+        return rows[0] if rows else None
+
+    def cache_title(self, app, title, model, category, todo_key, ts):
+        with self._lock, self._db:
+            self._db.execute("INSERT OR REPLACE INTO title_cache VALUES (?, ?, ?, ?, ?, ?)",
+                             (app, title, model, category, todo_key, to_text(ts)))
