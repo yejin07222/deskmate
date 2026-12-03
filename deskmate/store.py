@@ -69,11 +69,29 @@ CREATE TABLE IF NOT EXISTS routines(
     duration_min INTEGER NOT NULL, days INTEGER NOT NULL, found_ts TEXT NOT NULL,
     answer INTEGER, answered_ts TEXT, active INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS judgments(
+    ts TEXT PRIMARY KEY, rules_category TEXT, rules_todo_key TEXT, rules_rule INTEGER NOT NULL,
+    source TEXT NOT NULL, vague INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS companions(
+    ts TEXT NOT NULL, app TEXT NOT NULL, reason TEXT NOT NULL, PRIMARY KEY(ts, app));
+CREATE TABLE IF NOT EXISTS llm_calls(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, purpose TEXT NOT NULL,
+    model TEXT NOT NULL, sent TEXT NOT NULL, received TEXT, reason TEXT, outcome TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS title_answers(
+    app TEXT NOT NULL, title TEXT NOT NULL, category TEXT, todo_key TEXT, ts TEXT NOT NULL,
+    PRIMARY KEY(app, title));
+CREATE TABLE IF NOT EXISTS title_cache(
+    app TEXT NOT NULL, title TEXT NOT NULL, model TEXT NOT NULL, category TEXT NOT NULL,
+    todo_key TEXT, ts TEXT NOT NULL, PRIMARY KEY(app, title, model));
+CREATE TABLE IF NOT EXISTS reviews(
+    ts TEXT NOT NULL, kind TEXT NOT NULL, target TEXT, rule_action TEXT NOT NULL,
+    llm_send INTEGER, reason TEXT, message TEXT, suggestion_id INTEGER);
 """
 TABLES = ("records", "audio", "events", "state", "idle_questions", "activity", "task_files",
           "window_spans", "files",
           "launches", "launch_items", "resume_offers", "web_tabs",
-          "decisions", "suggestions", "routines")
+          "decisions", "suggestions", "routines",
+          "judgments", "companions", "llm_calls", "title_answers", "title_cache", "reviews")
 # 할 일과 LMS 내용. 기본 wipe 는 남기고 wipe --all 만 지운다.
 TODO_TABLES = ("courses", "assignments", "announcements", "tasks", "todo_done", "lms_state",
                "settings")

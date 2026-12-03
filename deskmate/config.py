@@ -51,6 +51,11 @@ class Config:
     alerts_per_hour_quiet: int = 1
     alerts_per_hour_normal: int = 3
     alerts_per_hour_strict: int = 6
+    llm_provider: str = "ollama"  # "ollama" | "anthropic"
+    llm_model: str = ""  # 비우면 제공자 기본값
+    ollama_url: str = "http://127.0.0.1:11434"  # 127.0.0.1 만
+    llm_daily_limit: int = 100
+    ask_daily_limit: int = 5
 
 
 WEEKDAYS = "월화수목금토일"
@@ -76,7 +81,15 @@ def parse_class(text) -> tuple[int, int, int] | None:
     return (WEEKDAYS.index(day), *span)
 
 
+def parse_ollama_url(text) -> bool:
+    """내 컴퓨터(127.0.0.1)만. 다른 이름, 사용자 정보, 경로는 받지 않는다."""
+    match = re.fullmatch(r"http://127\.0\.0\.1:([0-9]{1,5})", text)
+    return bool(match) and 0 < int(match[1]) < 65536
+
+
 _FORMATS = {"work_hours": parse_span, "class_times": parse_class}
+_STRINGS = {"llm_provider": lambda v: v in ("ollama", "anthropic"),
+            "ollama_url": parse_ollama_url}
 
 
 def _convert(key, value, default):
@@ -89,7 +102,7 @@ def _convert(key, value, default):
             if check is None or all(check(v) for v in value):
                 return tuple(value)
     elif isinstance(default, str):
-        if isinstance(value, str):
+        if isinstance(value, str) and _STRINGS.get(key, lambda v: True)(value):
             return value
     elif isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
         if isinstance(default, float) or isinstance(value, int):
