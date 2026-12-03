@@ -23,7 +23,8 @@ def seed(store, day, hour, category, count, title=None, app="fakeapp.exe", step=
     """10분마다 다른 제목이 되게 step 분 간격으로."""
     from deskmate.models import Activity, Record
 
-    times = [at(hour, 0, -day) + timedelta(minutes=step * i / 10) for i in range(count)]
+    shift = timedelta(seconds={"rest": 30, "away": 60}.get(category, 0))  # 시각이 겹치지 않게
+    times = [at(hour, 0, -day) + shift + timedelta(minutes=step * i / 10) for i in range(count)]
     store.insert_records([
         Record(t, app, title or f"가짜 창 {day}-{hour}-{category}-{i}", presence, "input")
         for i, t in enumerate(times)])
