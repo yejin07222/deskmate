@@ -237,8 +237,8 @@ def far_work(data_dir):
     (("accept",) * 3, 1.5, "none"), (("accept",) * 3, 2.5, "notify"),
 ])
 def test_risk_interval_follows_reactions(far_work, reactions, hours, expected):
-    # 직전 알림(간격 확인용)은 아직 반응이 없는 것으로 세지 않게 later 로 둔다.
-    sent = (past("risk", ago=timedelta(hours=hours), reaction="later"),)
+    # 직전 알림(간격 확인용)은 조정에 세지 않게 반응 없이 둔다.
+    sent = (past("risk", ago=timedelta(hours=hours), reaction=None),)
     got = choose(far_work, todos=(todo(due=at(15)),), past=history("risk", *reactions) + sent)
     assert got.action == expected
 
@@ -246,7 +246,7 @@ def test_risk_interval_follows_reactions(far_work, reactions, hours, expected):
 def adjusted_interval(cfg, older):
     """직전 위험 알림 4시간 뒤: 기본·더 → 알림, 덜 → 없음. 2.5시간 뒤: 더 → 알림."""
     def at_hours(hours):
-        sent = (past("risk", ago=timedelta(hours=hours), reaction="later"),)
+        sent = (past("risk", ago=timedelta(hours=hours), reaction=None),)
         return choose(cfg, todos=(todo(due=at(15)),), past=older + sent).action
 
     if at_hours(4) == "none":
@@ -377,3 +377,55 @@ def test_resume_respects_quiet_and_limit(cfg, block):
     got = choose(cfg, level="quiet", todos=(todo(),), category="task",
                  resume=("my:1", 360), **values)
     assert got.action == "none"
+
+
+# 33 — "30분 뒤에"는 재알림 간격보다 우선한다
+def later(kind="next", sent=40, pressed=31, target="my:1", now=NOW, action="ask"):
+    """sent 분 전에 보냈고 pressed 분 전에 "30분 뒤에"를 눌렀다."""
+    from dataclasses import replace
+
+    entry = past(kind, target=target, reaction="later", action=action,
+                 ago=timedelta(minutes=sent), now=now)
+    return replace(entry, reaction_ts=now - timedelta(minutes=pressed))
+
+
+@pytest.mark.parametrize("pressed, expected", [(29, "none"), (31, "ask")])
+def test_later_overrides_next_gap(cfg, pressed, expected):
+    got = choose(cfg, todos=(todo(),), past=(later(pressed=pressed),))
+    assert got.action == expected
+
+
+@pytest.mark.parametrize("pressed, expected", [(29, "none"), (31, "notify")])
+def test_later_overrides_risk_interval(far_work, pressed, expected):
+    sent = (later("risk", pressed=pressed, action="notify"),)
+    assert choose(far_work, todos=(todo(due=at(15)),), past=sent).action == expected
+
+
+@pytest.mark.parametrize("pressed, expected", [(29, "none"), (31, "ask")])
+def test_later_overrides_routine_window(data_dir, pressed, expected):
+    cfg = config(data_dir, work_hours=())
+    now = at(10, 35)  # 반복 일 시각 10:00 의 15분 밖, 오늘 이미 한 번 물음
+    sent = (later("routine", sent=34, pressed=pressed, target="routine:1", now=now),)
+    got = choose(cfg, now=now, routines=(routine_row(),), past=sent)
+    assert got.action == expected
+
+
+def test_later_sends_only_once(far_work):
+    """다시 보낸 뒤에는 보통 간격을 따른다."""
+    sent = (later("risk", sent=50, pressed=45, action="notify"),
+            past("risk", ago=timedelta(minutes=14), action="notify"))
+    assert choose(far_work, todos=(todo(due=at(15)),), past=sent).action == "none"
+
+
+def test_later_keeps_daily_count(cfg):
+    sent = (past(ago=timedelta(minutes=150)), later())
+    assert choose(cfg, todos=(todo(),), past=sent).action == "none"
+
+
+def test_later_keeps_hourly_limit(far_work):
+    # 조용히는 한 시간에 1번: 40분 전에 보낸 것이 이미 찼다.
+    sent = (later("risk", action="notify"),)
+    values = {"level": "quiet", "todos": (todo(due=at(15)),)}
+    assert choose(far_work, past=sent, **values).action == "none"
+    sent = (later("risk", sent=65, pressed=55, action="notify"),)
+    assert choose(far_work, past=sent, **values).action == "notify"
