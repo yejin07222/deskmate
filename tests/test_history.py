@@ -206,3 +206,23 @@ def test_leftover_copies_are_removed_when_recorder_starts(web, temp_root):
     assert web.recorder.run(stop) == 0
     assert not left.exists()
     assert other.exists()
+
+
+@pytest.mark.parametrize("address", [
+    "http://127.0.0.1:8765/", "http://localhost:8765/", "http://LocalHost/todo",
+    "http://127.0.0.1/", "https://id:pw@localhost:8765/?a=1"])
+def test_own_address_is_not_stored(web, address):
+    """22: DeskMate 자체 주소는 탭 주소로 남기지 않는다."""
+    web.visit(address, "DeskMate 할 일")
+    _seen(web, "DeskMate 할 일")
+    web.resolve()
+    assert web.store.web_tabs() == []
+
+
+@pytest.mark.parametrize("address", [
+    "https://localhost.example.com/page", "https://site.example.com/?next=http://127.0.0.1/"])
+def test_address_that_only_mentions_localhost_is_stored(web, address):
+    web.visit(address, "가짜 문서")
+    _seen(web, "가짜 문서")
+    web.resolve()
+    assert web.urls() == [address]
