@@ -1,14 +1,15 @@
-"""할 일 목록과 "시작" 버튼이 있는 로컬 페이지 (요구사항 21). 127.0.0.1 에만 연다."""
+"""할 일 목록, 추가, "시작" 버튼이 있는 로컬 페이지 (요구사항 13, 21, 39). 127.0.0.1 에만 연다."""
 import html
 import secrets
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs
 
-from . import coach, decide, launcher, resume, routine, todos
+from . import coach, control, decide, launcher, resume, routine, session, todos
 from .config import WEEKDAYS
 
 PAGE_TITLE = "DeskMate 할 일"
 MAX_BODY = 4096
+QUICK_TITLE = "그냥 공부"
 _BUTTONS = (("start", "지금 시작"), ("later", "30분 뒤에"), ("rest", "지금은 쉴래"),
             ("study", "이건 공부 중이야"), ("stop", "오늘은 그만"))
 _LEVELS = dict(zip(decide.LEVELS, ("조용히", "보통", "빡빡하게")))
@@ -41,7 +42,8 @@ class App:
         if method == "GET" and path == "/":
             return self._reply(200, self._page())
         posts = {"/start": self._open, "/resume": self._open, "/react": self._react,
-                 "/level": self._level, "/routine": self._routine}
+                 "/level": self._level, "/routine": self._routine,
+                 "/add": self._add, "/quick": self._quick}
         if method != "POST" or path not in posts:
             return self._reply(404, "없음")
 
@@ -66,6 +68,26 @@ class App:
                             playing=self._playing())
         else:  # 이어하기는 브라우저가 닫힌 경우에만 주소를 연다
             resume.accept(self.store, self.cfg, key, now, windows, self.opener)
+
+    def _add(self, path, fields, now):
+        course = fields.get("course") or None
+        if course is not None and course not in self.store.course_names():
+            return self._reply(400, "없는 과목")
+        date, time = fields.get("date", ""), fields.get("time", "")
+        if time and not date:
+            return self._reply(400, "시간만으로는 마감을 정할 수 없음")
+        due = f"{date}T{time}" if time else date or None
+        try:
+            todos.add(self.store, fields.get("title", ""), due=due, course=course)
+        except todos.TodoError:
+            return self._reply(400, "제목이나 마감 형식이 잘못됨")
+
+    def _quick(self, path, fields, now):
+        title = fields.get("title", "").strip() or QUICK_TITLE
+        with self.store.locked():  # 만들고 시작하기 전의 임시 할 일은 끝난 것으로 보인다
+            session.start(self.store, todos.add(self.store, title, kind=todos.TEMP), now)
+        if fields.get("study") == "1":
+            control.set_hand_study(self.store, True)
 
     def _playing(self):
         return self.playing() if self.playing else ()
@@ -113,14 +135,30 @@ class App:
     def _reply(self, status, text):
         return status, dict(_HEADERS), text.encode("utf-8")
 
-    def _form(self, path, label, **values):
+    def _form(self, path, label, inputs="", **values):
         hidden = "".join(
             f'<input type="hidden" name="{name}" value="{html.escape(str(value))}">'
             for name, value in {"token": self.token, **values}.items())
-        return f'<form method="post" action="{path}">{hidden}<button>{label}</button></form>'
+        return (f'<form method="post" action="{path}">{hidden}{inputs}'
+                f"<button>{label}</button></form>")
+
+    def _add_forms(self):
+        options = "".join(f'<option value="{name}">{name}</option>'
+                          for name in map(html.escape, self.store.course_names()))
+        add = ('<label>제목 <input name="title" required maxlength="200"></label> '
+               '<label>마감 <input type="date" name="date"></label> '
+               '<input type="time" name="time" aria-label="마감 시각"> '
+               '<label>과목 <select name="course"><option value="">없음</option>'
+               f"{options}</select></label> ")
+        quick = ('<label>제목(비워도 됨) <input name="title" maxlength="200"></label> '
+                 '<label><input type="checkbox" name="study" value="1"> 공부 모드도 켜기</label> ')
+        return (f"{self._form('/quick', '그냥 공부 시작', quick)}"
+                f"<h2>할 일 추가</h2>{self._form('/add', '추가', add)}")
 
     def _line(self, todo):
         text = html.escape(todo.title)
+        if todo.kind == todos.TEMP:
+            text += " [임시]"
         if todo.course:
             text += f" ({html.escape(todo.course)})"
         if todo.due:
@@ -131,7 +169,7 @@ class App:
         lines = "".join(self._line(t) for t in self._todos())
         return ('<!doctype html><html lang="ko"><meta charset="utf-8">'
                 f"<title>{PAGE_TITLE}</title><h1>{PAGE_TITLE}</h1>"
-                f"{self._suggestions()}{self._offers()}<ul>{lines}</ul>"
+                f"{self._suggestions()}{self._offers()}<ul>{lines}</ul>{self._add_forms()}"
                 f"{self._routines()}{self._levels()}</html>")
 
     def _suggestions(self):

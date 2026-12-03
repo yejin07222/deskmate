@@ -2,7 +2,7 @@
 from .classify import classify, named_todos
 from .models import AWAY, Activity
 from .store import from_text, to_text
-from .todos import list_todos
+from .todos import TEMP, list_todos
 from .windows import file_name
 
 BREAK_LIMIT_SEC = 600  # 휴식·자리 비움·꺼짐이 이보다 길면 끝
@@ -26,7 +26,11 @@ def _seconds(later, earlier_text) -> float:
 def process(store, cfg, records, name_of=lambda app, title: file_name(title)) -> list[Activity]:
     """기록(시간 순)을 분류해 저장한다. 시작한 일의 상태도 함께 갱신한다."""
     with store.locked():
-        todos = list_todos(store, include_done=True)
+        todos = list_todos(store, include_done=True,
+                           now=records[-1].ts if records else None)
+        temps = {t.key for t in todos if t.kind == TEMP}
+        # 끝난 임시 할 일의 제목은 창 제목과 비교하지 않는다.
+        todos = [t for t in todos if not (t.kind == TEMP and t.done)]
         open_keys = {t.key for t in todos if not t.done}
         links = store.task_files()
         key = current(store)
@@ -59,6 +63,7 @@ def process(store, cfg, records, name_of=lambda app, title: file_name(title)) ->
             elif result.category is not None:
                 break_start = ""
                 if (result.todo_key == active and name and record.presence != AWAY
+                        and active not in temps
                         and all(t.key == active for t in named_todos(name, todos))):
                     store.link_file(active, name, record.ts)
                     links.setdefault(name, set()).add(active)

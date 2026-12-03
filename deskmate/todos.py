@@ -11,7 +11,9 @@ from .store import from_text, to_text
 from .times import parse_due
 
 KEY = re.compile(r"(lms|my):([0-9]{1,18})")
-KINDS = ("task", "event")
+KINDS = ("task", "event", "temp")
+# "temp": "그냥 공부 시작"이 만드는 임시 할 일. 진행 중이거나 오늘 한 것만 남는다.
+TEMP = "temp"
 # 마감이 이보다 오래 지난 미완료 항목은 기본 목록에서 숨긴다.
 OVERDUE_LIMIT = timedelta(days=7)
 
@@ -91,6 +93,13 @@ def set_done(store, key, done, now):
     store.set_done_mark(key, done, to_text(now))
 
 
+def _temp_over(store, key, now) -> bool:
+    if store.get_state("session_key") == key:
+        return False
+    ticks = store.task_ticks(key, now)
+    return not ticks or from_text(ticks[-1]).date() != now.date()
+
+
 def _lms_done(row, mark) -> bool:
     submitted_at = row["submitted_at"] or row["graded_at"]
     if mark is None:
@@ -108,6 +117,7 @@ def list_todos(store, include_done=False, now=None) -> list[Todo]:
 
     include_done 이 아니면 끝난 항목과 마감이 7일 넘게 지난 항목을 뺀다.
     """
+    now = now or datetime.now(KST)
     marks = store.done_marks()
     items = []
     for row in store.visible_assignments():
@@ -118,10 +128,12 @@ def list_todos(store, include_done=False, now=None) -> list[Todo]:
     for row in store.tasks():
         key = f"my:{row['id']}"
         done = marks[key][0] if key in marks else False
+        if row["kind"] == TEMP:
+            done = done or _temp_over(store, key, now)
         items.append(Todo(key, row["title"], parse_due(row["due_at"]), row["course"],
                           row["kind"], done))
     items.sort(key=lambda t: (t.due is None, t.due.timestamp() if t.due else 0, t.key))
     if include_done:
         return items
-    cutoff = (now or datetime.now(KST)) - OVERDUE_LIMIT
+    cutoff = now - OVERDUE_LIMIT
     return [t for t in items if not t.done and (t.due is None or t.due >= cutoff)]

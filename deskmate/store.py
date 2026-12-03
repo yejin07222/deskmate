@@ -437,6 +437,12 @@ class Store:
     def has_assignment(self, assignment_id) -> bool:
         return bool(self._rows("SELECT 1 FROM assignments WHERE id = ?", (assignment_id,)))
 
+    def course_names(self) -> list[str]:
+        """수강 중인 LMS 과목과 직접 넣은 일의 과목."""
+        return [r["name"] for r in self._rows(
+            "SELECT name FROM courses WHERE active = 1 UNION "
+            "SELECT course FROM tasks WHERE course IS NOT NULL AND course != '' ORDER BY 1")]
+
     def add_task(self, kind, title, due_at, course) -> int:
         with self._lock, self._db:
             return self._db.execute(
