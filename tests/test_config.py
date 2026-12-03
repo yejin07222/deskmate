@@ -118,3 +118,40 @@ def test_search_folders_must_be_string_list(tmp_path, value):
 
     with pytest.raises(ConfigError, match="설정 값이 잘못됨: search_folders"):
         _load(tmp_path, f"search_folders = {value}\n")
+
+
+# 5단계 — 설정
+def test_stage5_defaults(tmp_path):
+    cfg = _load(tmp_path, "")
+    assert cfg.work_hours == ("19:00-23:00",)
+    assert cfg.class_times == ()
+    assert (cfg.alerts_per_hour_quiet, cfg.alerts_per_hour_normal,
+            cfg.alerts_per_hour_strict) == (1, 3, 6)
+
+
+def test_stage5_values_loaded(tmp_path):
+    cfg = _load(tmp_path, 'work_hours = ["09:00-12:00", "19:00-23:00"]\n'
+                          'class_times = ["월 09:00-10:30"]\nalerts_per_hour_normal = 5\n')
+    assert cfg.work_hours == ("09:00-12:00", "19:00-23:00")
+    assert cfg.class_times == ("월 09:00-10:30",)
+    assert cfg.alerts_per_hour_normal == 5
+
+
+@pytest.mark.parametrize("key, value", [
+    ("work_hours", '"19:00-23:00"'), ("work_hours", '["19시-23시"]'),
+    ("work_hours", '["25:00-26:00"]'), ("class_times", '["09:00-10:30"]'),
+    ("class_times", '["Mon 09:00-10:30"]'), ("alerts_per_hour_quiet", "0"),
+    ("alerts_per_hour_strict", '"6"')])
+def test_stage5_bad_values(tmp_path, key, value):
+    from deskmate.config import ConfigError
+
+    with pytest.raises(ConfigError, match=f"설정 값이 잘못됨: {key}"):
+        _load(tmp_path, f"{key} = {value}\n")
+
+
+def test_example_config_stage5():
+    with open(ROOT / "config.example.toml", "rb") as f:
+        raw = tomllib.load(f)
+    assert raw.get("work_hours") == ["19:00-23:00"]
+    assert "class_times" in raw
+    assert [raw.get(f"alerts_per_hour_{n}") for n in ("quiet", "normal", "strict")] == [1, 3, 6]

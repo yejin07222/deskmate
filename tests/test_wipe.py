@@ -11,6 +11,8 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
+import pytest
+
 from conftest import ROOT, T0, db_bytes
 from lms_fakes import (copy_project, insert, query, run_cli, seed_assignment,
                        seed_course)
@@ -157,3 +159,26 @@ def test_wipe_removes_web_tabs(tmp_path):
     assert _count(data_dir, "web_tabs") == 0
     raw = db_bytes(data_dir)
     assert "지울탭-STAGE4".encode() not in raw and "지울주소-STAGE4".encode() not in raw
+
+
+# 5단계 — W, 49
+STAGE5_TABLES = ("decisions", "suggestions", "routines")
+
+
+@pytest.mark.parametrize("flags", [(), ("--all",)])
+def test_wipe_stage5(tmp_path, flags):
+    project = copy_project(tmp_path)
+    data_dir = project / "data"
+    _seed_todos(data_dir)
+    for table in STAGE5_TABLES + ("settings",):
+        columns = query(data_dir, f"PRAGMA table_info({table})")
+        assert columns, f"테이블 없음: {table}"
+        insert(data_dir, table, **{f'"{c[1]}"': 1 if c[5] else "지울값-STAGE5" for c in columns})
+
+    result = run_cli(project, "wipe", *flags, "--yes")
+    assert result.returncode == 0, result.stderr
+
+    assert {t: _count(data_dir, t) for t in STAGE5_TABLES} == dict.fromkeys(STAGE5_TABLES, 0)
+    assert _count(data_dir, "settings") == (0 if flags else 1)
+    if flags:
+        assert "지울값-STAGE5".encode() not in db_bytes(data_dir)

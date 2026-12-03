@@ -177,3 +177,19 @@ def test_removed_url_values_never_reach_db(tmp_path, data_dir, store, probe, clo
     raw = db_bytes(data_dir)
     for secret in (b"PASS-QQQ", b"TOK-ZZZ", b"FRAG-WWW"):
         assert secret not in raw, secret
+
+
+# 5단계 — 38
+def test_stage5_tables(store, data_dir):
+    from lms_fakes import query
+
+    expected = {
+        "decisions": {"ts", "observed", "action", "reason", "suggestion_id"},
+        "suggestions": {"id", "ts", "kind", "situation", "target", "action", "level",
+                        "message", "delivery", "reaction", "reaction_ts", "via", "launch_id"},
+        "routines": {"id", "kind", "value", "unit", "weekday", "minute", "duration_min",
+                     "days", "found_ts", "answer", "answered_ts", "active"},
+        "settings": {"key", "value"},
+    }
+    for table, columns in expected.items():
+        assert {c[1] for c in query(data_dir, f"PRAGMA table_info({table})")} == columns, table

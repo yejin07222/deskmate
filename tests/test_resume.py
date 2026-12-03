@@ -190,3 +190,50 @@ def test_web_resume_does_not_start_browser_separately(tmp_path, cfg, store, prob
     opener = Opener()
     resume.accept(store, cfg, web.key, clock.now(), (), opener)
     assert opener.opened == [url("page")]
+
+
+# 5단계 — 51: 이어하기는 coach 를 거친다
+def _coached(case, level, **settings):
+    from deskmate import coach
+    from stage5 import Alerts, config
+
+    cfg = config(case.cfg.data_dir, **{"work_hours": (), **settings})
+    alerts, opener = Alerts(), Opener()
+    coach.set_level(case.store, level)
+    helper = coach.Coach(case.store, cfg, case.clock, notify=alerts, opener=opener,
+                         list_windows=lambda: case.probe.windows, lms=None,
+                         enabled=lambda: True)
+    case.recorder = case.desk.recorder(cfg, case.store, case.probe, case.clock, coach=helper)
+    return alerts, opener
+
+
+def _resumes(case):
+    from stage5 import rows
+
+    return [r for r in rows(case.cfg.data_dir, "suggestions", "kind, action")
+            if r[0] == "resume"]
+
+
+@pytest.mark.parametrize("level, action", [
+    ("quiet", "ask"), ("normal", "ask"), ("strict", "open")])
+def test_resume_by_level(case, level, action):
+    from conftest import wait_until
+
+    alerts, opener = _coached(case, level)
+    case.work()
+    case.away()
+    case.run(1)
+    assert wait_until(lambda: _resumes(case) == [("resume", action)])
+    if action == "open":
+        assert wait_until(lambda: case.desk.paths["report.docx"] in opener.opened)
+    else:
+        assert wait_until(lambda: "아까 하던 가짜 보고서 작성 이어서 할까요?" in alerts.sent)
+        assert opener.opened == []
+
+
+def test_resume_not_in_class(case):
+    alerts, opener = _coached(case, "strict", class_times=("수 09:00-12:00",))
+    case.work()
+    case.away()
+    case.run(1)
+    assert _resumes(case) == [] and alerts.sent == [] and opener.opened == []

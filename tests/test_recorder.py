@@ -159,3 +159,35 @@ def test_excluded_tick_is_not_classified(data_dir, store, probe, clock):
     probe.title = "SecretApp"
     recorder.tick()
     assert all(r.category is None for r in store.activity_between(T0, T0))
+
+
+# 5단계 — 32, 47-B
+def test_routines_computed_at_start_and_date_change(cfg, store, probe, clock, monkeypatch):
+    from conftest import wait_until
+    from deskmate import routine
+    from deskmate.recorder import Recorder
+
+    calls = []
+    monkeypatch.setattr(routine, "update", lambda store, cfg, now: calls.append(now.date()))
+    recorder = Recorder(cfg, store, probe, clock)
+    run_ticks(recorder, clock, 3)
+    assert wait_until(lambda: len(calls) == 1)
+    clock.advance(24 * 3600)
+    run_ticks(recorder, clock, 3)
+    assert wait_until(lambda: len(calls) == 2)
+    assert calls[0] != calls[1]
+
+
+def test_recorder_drives_coach(cfg, store, probe, clock):
+    from conftest import wait_until
+    from deskmate.recorder import Recorder
+
+    class FakeCoach:
+        ticks = 0
+
+        def tick(self):
+            self.ticks += 1
+
+    coach = FakeCoach()
+    run_ticks(Recorder(cfg, store, probe, clock, coach=coach), clock, 3)
+    assert wait_until(lambda: coach.ticks >= 1)

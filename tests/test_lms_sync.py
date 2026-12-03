@@ -318,3 +318,26 @@ def test_course_ending_later_hides_saved_items(data_dir, store):
     assert query(data_dir, "SELECT active FROM courses") == [(0,)]
     assert list_todos(store, include_done=True) == []
     assert _row(data_dir, 11, "gone") == (0,)
+
+
+# 5단계 — 36
+def test_refresh_one_course(data_dir, store):
+    from deskmate.canvas import CanvasError
+    from deskmate.lms_sync import refresh_course
+
+    fake = FakeCanvas()
+    _sync(fake, store)
+    fake.assignments = {1: [assignment(11, state="submitted",
+                                       submitted_at="2026-12-02T00:00:00Z")], 2: []}
+    fake.requests.clear()
+    refresh_course(client(fake), store, 1)
+
+    assert _row(data_dir, 11, "submitted") == (1,)
+    assert _row(data_dir, 21, "gone") == (0,)
+    assert [r.get_method() for r in fake.requests] == ["GET"]
+    assert query(data_dir, "SELECT COUNT(*) FROM announcements") == [(1,)]
+
+    fake.failing = {1}
+    with pytest.raises(CanvasError):
+        refresh_course(client(fake), store, 1)
+    assert _row(data_dir, 11, "submitted, gone") == (1, 0)
