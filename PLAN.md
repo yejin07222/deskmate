@@ -1158,3 +1158,73 @@ pytest만. 가짜 LLM 응답(가짜 Ollama 전송 함수, 가짜 SDK)·시계·�
 | 40 | `config.toml`·`.env`·`data/` 접근 없음, 실제 열기 없음, 반복 일 후보 5개 이상, 반응에 따라 개입 정도가 바뀜 | `test_demo.py` |
 | 44 | 정상 데모에서 모든 확인 통과, 망가뜨리면 실패 | `test_verify.py` |
 | 회귀 | 기존 테스트 전부 통과 | 전체 |
+
+## DeskMate 8단계 계획 — MCP 서버 (41, 작게)
+
+### Context
+요구사항 41: DeskMate를 MCP 서버(로컬, stdio)로도 실행해 Claude Code 같은 클라이언트가 할 일을 보고 시작하게 한다. 개인 기록 원본은 내보내지 않는다.
+
+### 범위
+- 실행: `python -m deskmate mcp` (stdio만. 포트를 열지 않고 `run`과 따로 돈다)
+- 도구 4개, 리소스 1개. 프롬프트, 요구사항 41의 다른 리소스(오늘 계획, 과제별 요약, 작업 조건)는 이번에 하지 않는다.
+
+| 이름 | 종류 | 입력 | 출력 |
+|---|---|---|---|
+| `list_todos` 남은 할 일 | 읽기 | 없음 | key, 이름, 마감 |
+| `today_summary` 오늘 한 일 | 읽기 | 없음 | 분류별 초 (과제, 공부, 휴식, 자리 비움, 기록 제외) |
+| `add_todo` 추가 | 쓰기 | 이름, 마감(선택) | key |
+| `start_todo` 시작 | 쓰기 | key | 이름, 연 개수, 실패 개수, 일시정지 여부 |
+| `deskmate://deadlines/week` | 리소스 | — | 이번 주(일요일 23:59까지) 마감인 미완료 할 일: key, 이름, 마감 |
+
+### 개인정보
+- 출력은 위 표의 항목만 새로 만들어 담는다. 저장소의 행을 그대로 넘기지 않는다. 과목명, 창 제목, 프로그램 이름, 파일 경로, 주소는 넣지 않는다.
+- `key`(`lms:12`, `my:3`)는 "시작"에 필요한 식별 번호라 함께 낸다.
+- 할 일 이름에 제외 단어가 있거나 주소·파일 경로 모양이 있으면 이름 대신 "(가린 이름)".
+- 오류는 정해 둔 문구만 돌려준다. 예외 문구(경로·제목이 섞일 수 있음)와 입력값을 되돌려주지 않는다. 기록에는 예외 종류만 남긴다.
+- 표준 출력에는 MCP 메시지만 쓴다. 설정 오류 같은 문구는 표준 오류로 낸다.
+
+### 쓰기 도구
+- 설정 `mcp_write_tools = true`(기본). `false`면 `add_todo`, `start_todo`를 등록하지 않아 목록에도 없고 부를 수도 없다. `config.py`의 `_convert`에 참/거짓 처리를 더한다.
+- 읽기 도구는 `readOnlyHint=True`, 쓰기 도구는 `False`.
+- `start_todo`는 **작업 환경도 연다** (결정함). 웹 "시작"과 같이 `history.resolve` → `coach.accept_by_start` → `launcher.launch(..., source="mcp")`. 남은 할 일의 key만 받고, 열 대상은 저장된 기록에서만 정한다.
+- 평가 기준 2는 지금처럼 목록·알림 버튼만 센다. `evaluate.py`에서 `source="mcp"`를 뺀다.
+
+### 파일
+- 신규 `deskmate/mcp_server.py`: 출력 만들기(순수 함수)와 서버 등록. `store, cfg, clock, opener, list_windows, resolve, playing`을 주입받는다(`web.App`과 같은 방식).
+- 수정: `__main__.py`(`mcp` 명령, `_com_open`·`winapi.list_windows(web.PAGE_TITLE)`·`media.MediaReader` 재사용), `config.py`, `evaluate.py`, `requirements.txt`(`mcp==2.3.0`), `config.example.toml`
+- 재사용: `todos.list_todos`·`todos.add`, `store.activity_between`, `privacy.has_excluded_word`, `control.is_paused`, `store.launch_items`
+- 공식 `mcp` SDK를 쓴다. 2.x의 서버 클래스와 테스트용 연결 방법은 설치한 뒤 확인하고 테스트를 쓴다. 설치는 `.venv`에 한다(`scripts/setup_dev.sh`).
+
+### 연결 방법 (`config.example.toml` 주석)
+- WSL의 Claude Code: `claude mcp add deskmate -- /경로/deskmate/scripts/py.sh -m deskmate mcp`
+- 윈도우의 Claude Code: `claude mcp add deskmate --env PYTHONPATH=C:\경로\deskmate -- C:\경로\deskmate\.venv\Scripts\python.exe -m deskmate mcp`
+- 쓰기 도구를 끄는 법과, 할 일 이름이 연결한 AI(외부 서비스일 수 있음)에게 전달된다는 안내도 적는다.
+
+### 합격 기준 (`tests/test_mcp.py`, 가짜 데이터만)
+1. 도구는 정확히 4개, 리소스는 1개. 읽기/쓰기 표시가 맞다.
+2. `mcp_write_tools=false`면 도구는 읽기 2개뿐이고, 쓰기 도구를 불러도 거절되며 DB와 열기에 변화가 없다. 설정 파일의 참/거짓을 읽고, 다른 값은 오류.
+3. 창 제목, 파일 경로, 주소, 프로그램 이름, 과목명에 가짜 표식을 넣은 DB에서 모든 도구·리소스·오류 응답에 표식이 없다. 응답의 항목 이름은 표와 같다.
+4. 제외 단어, 주소, 경로가 든 할 일 이름은 "(가린 이름)"으로 나간다.
+5. 남은 할 일: 끝난 일은 없고 마감 순. 오늘 요약: 손으로 계산한 초와 같고 어제 기록은 빠진다.
+6. 추가: 목록에 나타난다. 빈 이름과 틀린 날짜는 거절되고 아무것도 늘지 않는다.
+7. 시작: 지금 하는 일이 바뀌고, 가짜 opener가 저장된 대상으로만 불리며, 기록의 source는 `mcp`. 없는 key는 거절. opener가 실패해도 개수만 알린다.
+8. 리소스: 이번 주 마감만 있고 다음 주, 마감 없음, 완료는 빠진다.
+9. 평가 기준 2는 `mcp` 시작을 세지 않는다.
+10. stdio: 가짜 설정과 임시 폴더로 띄운 하위 프로세스가 초기화와 도구 목록에 답하고, 표준 출력에 다른 글이 없다.
+11. 기존 테스트 전부 통과.
+
+- 실제 네트워크, 8765 포트, `config.toml`·`.env`·`data/`는 쓰지 않는다. 윈도우의 asyncio는 이벤트 루프를 만들 때 내부 소켓을 연결하므로, 네트워크 차단 fixture보다 먼저 루프를 만든다.
+
+### 순서 (CLAUDE.md)
+1. 이 계획을 `PLAN.md` 끝에 붙이고 커밋.
+2. SDK 설치, `tests/test_mcp.py` 작성, 실패 확인 후 커밋.
+3. 구현(`tests/`는 고치지 않음). 커밋 전에 `/verify`, 그다음 커밋.
+- 기계적 테스트 오류는 따로 커밋하고 마지막에 보고. 기대값을 바꿔야 하면 멈추고 묻는다.
+
+### 확인
+- `scripts/py.sh -m pytest` 전부 통과, `/verify` 통과.
+- 수동(사용자): `claude mcp add` 후 `/mcp`에서 연결 확인, 할 일 보기와 시작을 한 번씩 해 본다. 실제 데이터를 쓰므로 내가 대신 하지 않는다.
+
+### 한계
+- 이름·성적처럼 형식이 없는 내용이 할 일 이름에 있으면 가려지지 않는다.
+- 오늘 요약은 `run`(기록기)이 남긴 분류만 센다.
