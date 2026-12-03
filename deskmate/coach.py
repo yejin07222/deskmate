@@ -1,0 +1,338 @@
+"""판단을 실행하고 기록한다 (요구사항 32, 33, 35, 36, 38, 51)."""
+import json
+import os
+import threading
+from dataclasses import replace
+from datetime import timedelta
+
+from . import control, decide, launcher, lms_sync, resume, routine, session
+from .classify import REST, STUDY
+from .decide import ASK, NONE, OPEN
+from .models import ACTIVE, AWAY, EXCLUDED
+from .privacy import WEB_BROWSERS, has_excluded_word
+from .store import from_text, to_text
+from .todos import list_todos
+from .windows import file_name
+
+CHECK_EVERY = timedelta(seconds=60)
+ANSWER_WITHIN = decide.PENDING
+VERIFY_FOR = timedelta(minutes=10)
+QUIET_AFTER = timedelta(minutes=60)
+USED_SEC = 60  # 바로 연 항목을 이만큼 앞에 두면 수락
+BUTTONS = {"start": "accept", "later": "later", "rest": "refuse", "study": "correct",
+           "stop": "refuse"}
+
+
+def level(store) -> str:
+    return store.get_setting("level", decide.QUIET)
+
+
+def set_level(store, value):
+    if value not in decide.LEVELS:
+        raise ValueError(f"알 수 없는 관리 정도: {value}")
+    store.set_setting("level", value)
+
+
+def quiet_until(store):
+    text = store.get_state("quiet_until")
+    return from_text(text) if text else None
+
+
+def todos_for(store, cfg) -> list:
+    """알림에 쓸 수 있는 할 일. 면제 과제와 제외 단어가 든 것은 뺀다."""
+    excused = {f"lms:{a['id']}" for a in store.visible_assignments() if a["excused"]}
+    return [t for t in list_todos(store, include_done=True)
+            if t.key not in excused
+            and not any(has_excluded_word(text, cfg.exclude_words)
+                        for text in (t.title, t.course))]
+
+
+def routines_for(store, cfg) -> list:
+    finished = {t.key for t in list_todos(store, include_done=True) if t.done or t.submitted}
+    return [r for r in store.routines() if routine.allowed(store, cfg, r)
+            and not (r["kind"] == "todo" and r["value"] in finished)]
+
+
+def todo_key_of(store, kind, target) -> str | None:
+    """제안이 가리키는 할 일 key. 할 일이 아니면 None."""
+    if kind != "routine":
+        return target
+    row = _routine_of(store, target)
+    return row["value"] if row and row["kind"] == "todo" else None
+
+
+def _routine_of(store, target):
+    return next((r for r in store.routines() if f"routine:{r['id']}" == target), None)
+
+
+def open_suggestions(store, now) -> list[dict]:
+    """아직 답할 수 있는 제안, 최근 것부터. 그사이 제출·완료한 과제는 뺀다."""
+    usable = {t.key for t in list_todos(store, include_done=True)
+              if not t.done and not t.submitted}
+    usable -= {f"lms:{a['id']}" for a in store.visible_assignments() if a["excused"]}
+    found = []
+    for row in store.suggestions(unanswered=True):
+        if now - from_text(row["ts"]) >= ANSWER_WITHIN:
+            continue
+        key = todo_key_of(store, row["kind"], row["target"])
+        if key is None or key in usable:
+            found.append(row)
+    return found[::-1]
+
+
+def accept_by_start(store, key, now):
+    """버튼 대신 목록의 "시작"을 눌렀다."""
+    for row in open_suggestions(store, now):
+        if todo_key_of(store, row["kind"], row["target"]) == key:
+            store.react(row["id"], "accept", now, "start")
+
+
+def _open_routine(store, cfg, row, now, open_windows, opener, playing=()) -> int | None:
+    """반복 일의 대상을 연다. 할 일이면 열기 기록 번호."""
+    kind, value = row["kind"], row["value"]
+    if kind == "todo":
+        return launcher.launch(store, cfg, value, now, open_windows, opener,
+                               source="routine", playing=playing)
+    launcher.open_one(store, cfg, kind, value, open_windows, opener)
+    return None
+
+
+def _open_target(store, cfg, kind, target, now, open_windows, opener, playing=()):
+    if kind == "routine":
+        row = _routine_of(store, target)
+        return row and _open_routine(store, cfg, row, now, open_windows, opener, playing)
+    if kind == "resume":
+        return resume.accept(store, cfg, target, now, open_windows, opener)
+    if target is None:
+        return None
+    return launcher.launch(store, cfg, target, now, open_windows, opener,
+                           source="suggestion", playing=playing)
+
+
+def _correct_break(store, until, now):
+    """제안 때의 휴식 구간(지금까지 이어진 것 포함)을 공부로 고친다."""
+    rows = store.activity_between(until - timedelta(hours=12), now)
+    last = next((i for i in range(len(rows) - 1, -1, -1)
+                 if rows[i].category == REST and rows[i].ts <= until), None)
+    if last is None:
+        return
+    first = end = last
+    while first > 0 and rows[first - 1].category == REST:
+        first -= 1
+    while end + 1 < len(rows) and rows[end + 1].category == REST:
+        end += 1
+    store.set_category(rows[first].ts, rows[end].ts, STUDY)
+
+
+def react(store, cfg, number, button, now, open_windows, opener, playing=()) -> bool:
+    """버튼 하나. 없거나 만료됐거나 이미 답한 제안이면 False."""
+    if button not in BUTTONS:
+        return False
+    row = next((r for r in open_suggestions(store, now) if r["id"] == number), None)
+    # 먼저 답을 남겨, 두 번 눌러도 한 번만 동작한다.
+    if row is None or not store.react(number, BUTTONS[button], now, "button"):
+        return False
+    if button == "start":
+        launched = _open_target(store, cfg, row["kind"], row["target"], now, open_windows,
+                                opener, playing)
+        if launched:
+            store.set_suggestion_launch(number, launched)
+    elif button == "stop":
+        tomorrow = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        store.set_state("quiet_until", to_text(tomorrow))
+    elif button in ("rest", "study"):
+        store.set_state("quiet_until", to_text(now + QUIET_AFTER))
+        if button == "study":
+            _correct_break(store, from_text(row["ts"]), now)
+    return True
+
+
+class Coach:
+    """lms 가 None 이면 LMS 과제는 확인할 수 없어 보내지 않는다."""
+
+    def __init__(self, store, cfg, clock, notify, opener, list_windows=lambda: (), lms=None,
+                 enabled=lambda: True):
+        self.store, self.cfg, self.clock = store, cfg, clock
+        self.notify, self.opener = notify, opener
+        self.list_windows, self.lms, self.enabled = list_windows, lms, enabled
+        self._lock = threading.Lock()  # 1분 확인과 이어하기가 겹치지 않게
+        self._checked_at = None
+        self._verified = {}  # 과목 id: 확인한 시각
+
+    def tick(self):
+        """1분에 한 번 판단한다."""
+        with self._lock:
+            now = self.clock.now()
+            if self._checked_at is not None and now - self._checked_at < CHECK_EVERY:
+                return
+            self._checked_at = now
+            self._settle(now)
+            if not control.is_paused(self.store):
+                self._check(now)
+
+    def offer_resume(self, key, break_start, now):
+        """기록기가 쉬다 돌아온 순간을 찾았을 때."""
+        with self._lock:
+            if not control.is_paused(self.store):
+                self._check(now, (key, break_start))
+
+    def _context(self, now, returned):
+        store, cfg = self.store, self.cfg
+        recent = now - timedelta(seconds=3 * cfg.interval_sec)
+        activities = store.activity_between(now - timedelta(hours=12), now)
+        records = store.records_between(recent, now)
+        record = records[-1] if records else None
+        activity = activities[-1] if activities and activities[-1].ts >= recent else None
+
+        rest_sec, later = 0, None
+        for item in reversed(activities if activity else []):
+            if item.category != REST or (
+                    later and (later - item.ts).total_seconds() > 3 * cfg.interval_sec):
+                break
+            rest_sec, later = rest_sec + cfg.interval_sec, item.ts
+
+        todos = todos_for(store, cfg)
+        doing = set()
+        if record and activity:
+            doing.add(("program", record.app.lower()))
+            doing.add(("file", activity.file))
+            doing.add(("todo", activity.todo_key))
+            doing.add(("site", routine.site_name(record.app, record.title)))
+        started = store.get_state("session_since") if session.current(store) else ""
+        past = tuple(decide.Past(
+            from_text(r["ts"]), r["kind"], r["situation"], r["target"], r["action"],
+            r["reaction"], from_text(r["reaction_ts"]) if r["reaction_ts"] else None,
+            r["delivery"]) for r in store.suggestions())
+        return decide.Context(
+            now=now, cfg=cfg, level=level(store), todos=tuple(todos),
+            spent={t.key: len(store.task_ticks(t.key, now)) * cfg.interval_sec for t in todos},
+            category=activity.category if activity else None,
+            # 최근 기록이 없으면 앞에 있는지 알 수 없다.
+            presence=record.presence if record else AWAY,
+            hand_study=control.is_hand_study(store), rest_sec=rest_sec,
+            started_at=from_text(started) if started else None,
+            excluded=bool(record) and record.presence == EXCLUDED,
+            quiet_until=quiet_until(store), past=past,
+            routines=tuple(routines_for(store, cfg)), doing=frozenset(doing),
+            resume=(returned[0], (now - returned[1]).total_seconds()) if returned else None)
+
+    def _verify(self, key, now) -> str | None:
+        """LMS 과제는 보내기 직전에 다시 읽는다. 확인하지 못하면 이유."""
+        if not key or not key.startswith("lms:"):
+            return None
+        course = next((a["course_id"] for a in self.store.visible_assignments()
+                       if f"lms:{a['id']}" == key), None)
+        if course is None:
+            return "과제를 찾을 수 없음"
+        if course in self._verified and now - self._verified[course] < VERIFY_FOR:
+            return None
+        if self.lms is None:
+            return "제출 확인 불가: LMS 설정 없음"
+        try:
+            lms_sync.refresh_course(self.lms, self.store, course)
+        except Exception as e:  # 문구에는 과제 이름이 섞일 수 있다
+            return f"제출 확인 실패: {type(e).__name__}"
+        self._verified[course] = now
+        return None
+
+    def _choose(self, now, returned):
+        """(상황, 판단). 제출 확인에 실패한 과제는 빼고 다시 판단한다."""
+        verified, failed, problem = set(), set(), None
+        while True:
+            context = self._context(now, returned)
+            context = replace(
+                context,
+                todos=tuple(t for t in context.todos if t.key not in failed),
+                routines=tuple(r for r in context.routines if r["value"] not in failed))
+            choice = decide.choose(context)
+            if choice.action == NONE:
+                return context, decide.Choice(NONE, reason=problem or choice.reason)
+            key = todo_key_of(self.store, choice.kind, choice.target)
+            if not key or not key.startswith("lms:") or key in verified:
+                return context, choice
+            reason = self._verify(key, now)
+            if reason:
+                problem = f"{reason} ({key})"
+                failed.add(key)
+            else:
+                verified.add(key)  # 새로 읽은 내용으로 다시 판단한다
+
+    def _check(self, now, returned=None):
+        context, choice = self._choose(now, returned)
+        number = None
+        if choice.action != NONE:
+            number = self._send(context, choice, returned)
+        observed = {"category": context.category, "presence": context.presence,
+                    "rest_min": int(context.rest_sec // 60), "level": context.level,
+                    "recent_alerts": decide.recent_count(context),
+                    "hand_study": context.hand_study}
+        self.store.add_decision(now, json.dumps(observed), choice.action, choice.reason, number)
+
+    def _message(self, context, choice) -> str:
+        if choice.kind == "routine":
+            row = _routine_of(self.store, choice.target)
+            return f"오늘도 {routine.label(self.store, row['kind'], row['value'])} 할까요?"
+        title = next((t.title for t in context.todos if t.key == choice.target), None)
+        if choice.kind == "next":
+            return f"지금 {title} 할까요?"
+        if choice.kind == "risk":
+            return f"{title} 마감이 가까워요. 지금 시작할까요?"
+        if choice.kind == "resume":
+            return resume.message(title)
+        return f"쉰 지 {int(context.rest_sec // 60)}분 됐어요. 다시 시작할까요?"
+
+    def _send(self, context, choice, returned) -> int:
+        now = context.now
+        message = self._message(context, choice)
+        if returned:
+            self.store.add_resume_offer(returned[1], choice.target, now)
+        # 알림을 누르면 바로 보이도록 먼저 저장한다.
+        number = self.store.add_suggestion(
+            ts=to_text(now), kind=choice.kind, situation=choice.situation, target=choice.target,
+            action=choice.action, level=context.level, message=message, delivery="sent")
+        if choice.action == OPEN:
+            try:
+                launched = _open_target(self.store, self.cfg, choice.kind, choice.target, now,
+                                        self.list_windows(), self.opener)
+                if launched:
+                    self.store.set_suggestion_launch(number, launched)
+            except Exception as e:
+                self.store.add_event(now, "open_error", type(e).__name__)
+        try:
+            if not self.enabled():
+                self.store.set_delivery(number, "disabled")
+            else:
+                self.notify(message)
+        except Exception as e:
+            self.store.set_delivery(number, "failed")
+            self.store.add_event(now, "notify_error", type(e).__name__)
+        return number
+
+    def _settle(self, now):
+        """15분 안에 답이 없는 제안의 반응을 정한다. 전달 실패는 비워 둔다."""
+        for row in self.store.suggestions(unanswered=True):
+            sent = from_text(row["ts"])
+            if row["delivery"] != "sent" or now - sent < ANSWER_WITHIN:
+                continue
+            used = row["action"] == OPEN and self._used(row, sent)
+            self.store.react(row["id"], "accept" if used else "ignore", now, "auto")
+
+    def _used(self, row, sent) -> bool:
+        """연 항목을 합쳐 1분 이상 앞에 두었는지."""
+        items = set()
+        if row["launch_id"]:
+            items = {(i["kind"], i["item"]) for i in self.store.launch_items(row["launch_id"])
+                     if i["set"] in ("ours", "already_open")}
+        elif row["kind"] == "routine":
+            found = _routine_of(self.store, row["target"])
+            items = {(found["kind"], found["value"])} if found else set()
+        web = any(kind in ("url", "web") for kind, _ in items)
+        ticks = 0
+        for r in self.store.usage_between(sent, sent + ANSWER_WITHIN):
+            if r["presence"] == AWAY:
+                continue
+            app = r["app"].lower()
+            front = {("program", app), ("file", r["file"] or file_name(r["title"])),
+                     ("site", routine.site_name(app, r["title"]))}
+            ticks += bool(front & items) or (web and app in WEB_BROWSERS)
+        return ticks * self.cfg.interval_sec >= USED_SEC

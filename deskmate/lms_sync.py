@@ -43,6 +43,15 @@ def _announcement(raw) -> dict:
             "message": raw.get("message") or "", "posted_at": _time(raw.get("posted_at"))}
 
 
+def refresh_course(client, store, course_id):
+    """한 과목의 과제만 다시 읽는다 (제출 확인). 실패하면 CanvasError 이고 안 바뀐다."""
+    try:
+        assignments = [_assignment(a) for a in client.assignments(course_id)]
+    except (AttributeError, KeyError, TypeError, ValueError):
+        raise CanvasError("LMS 응답 형식이 잘못됨") from None
+    store.replace_assignments(course_id, assignments)
+
+
 def sync(client, store, now) -> list[str]:
     """실패한 과목 이름 목록. 과목 목록 조회가 실패하면 CanvasError 이고 아무것도 안 바뀐다."""
     # 수강 기간이 제한된 과목은 이름 없이 id 만 온다.

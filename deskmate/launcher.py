@@ -1,12 +1,15 @@
 """작업 환경 열기와 열기 기록 (요구사항 21). "시작"과 이어하기가 함께 쓴다."""
 import os
+from datetime import datetime
 from urllib.parse import unquote, unquote_plus, urlsplit
 
 from . import environment, history, session
+from .models import KST
 from .privacy import WEB_BROWSERS, has_excluded_word
 from .windows import DOCUMENT_EXTENSIONS, item_of, segments, visible_windows
 
 _OPENABLE = {"." + e for e in DOCUMENT_EXTENSIONS}
+_FIRST, _LAST = datetime(2000, 1, 1, tzinfo=KST), datetime(9999, 1, 1, tzinfo=KST)
 
 
 def os_open(target: str, program: str | None = None):
@@ -93,6 +96,28 @@ def is_open(item, opened) -> bool:
         return value in apps
     # 확장자를 숨기는 프로그램은 "report - Word" 처럼 보인다.
     return item in items or (kind == "file" and os.path.splitext(value)[0] in heads)
+
+
+def open_one(store, cfg, kind, value, windows, opener) -> bool:
+    """파일·프로그램·사이트 하나. 사이트는 브라우저만 켠다. 열지 못하면 False."""
+    if has_excluded_word(value, cfg.exclude_words):
+        return False
+    if kind == "file":
+        path = store.file_paths().get(value)
+        ok = bool(path) and os.path.splitext(path)[1].lower() in _OPENABLE
+    else:
+        apps = [value] if kind == "program" else [
+            w["app"] for w in store.spans_between(_FIRST, _LAST)[::-1]
+            if w["app"] in WEB_BROWSERS and value in (w["title"] or "")]
+        path = next(filter(None, map(store.exe_path, apps)), None)
+        ok = bool(path) and path.lower().endswith(".exe")
+    if not ok or has_excluded_word(path, cfg.exclude_words):
+        return False
+    item = ("file", value) if kind == "file" else ("program", os.path.basename(path).lower())
+    if is_open(item, open_items(cfg, windows)):
+        return False
+    opener(path)
+    return True
 
 
 def launch(store, cfg, key, now, open_windows, opener, source="start", only=None,

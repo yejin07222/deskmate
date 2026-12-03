@@ -20,7 +20,8 @@ class SystemClock:
 
 
 class Recorder:
-    def __init__(self, cfg, store, probe, clock, ask=None, recent=None, notify=None):
+    def __init__(self, cfg, store, probe, clock, ask=None, recent=None, notify=None,
+                 coach=None):
         self.cfg = cfg
         self.store = store
         self.probe = probe
@@ -37,6 +38,8 @@ class Recorder:
         self._silent = {}  # 미디어 세션 없이 소리 낸 브라우저의 연속 틱 수
         self._media_missing = set()
         self._routine_date = None
+        self.coach = coach
+        self._coaching = None
 
     def tick(self) -> Record | None:
         if control.is_paused(self.store):
@@ -55,6 +58,7 @@ class Recorder:
             self._last_ts = sample.ts
             # 제외 틱에는 열린 창을 알 수 없으므로 묻지 않는다.
             self._observe(filled + [record], self._interpret(filled + [record]))
+            self._run_coach()
             return record
 
         exclude = self.cfg.exclude_apps
@@ -82,7 +86,13 @@ class Recorder:
 
         if self.ask is not None and presence == ACTIVE:
             self._review_idle(sample.ts)
+        self._run_coach()
         return record
+
+    def _run_coach(self):
+        """1분 확인. LMS 조회와 알림이 틱을 막지 않게 따로 돈다."""
+        if self.coach is not None and (self._coaching is None or not self._coaching.is_alive()):
+            self._coaching = self._background("coach_error", self.coach.tick)
 
     def _find_routines(self, now):
         """기록기 시작 때와 날짜가 바뀔 때 반복 일을 다시 계산한다."""
@@ -180,6 +190,9 @@ class Recorder:
         if todo is None or todo.done or todo.submitted:
             return
         if not resume.targets(self.store, self.cfg, key, break_start, sample.windows):
+            return
+        if self.coach is not None:  # 보낼지는 coach 가 정한다
+            self._background("coach_error", self.coach.offer_resume, key, break_start, sample.ts)
             return
         self.store.add_resume_offer(break_start, key, sample.ts)
         if self.notify is not None:

@@ -4,8 +4,8 @@ import sys
 import threading
 from datetime import timedelta
 
-from . import (autostart, control, history, launcher, lms_sync, media, notify, recent_files, supervisor,
-               todos, tray, web)
+from . import (autostart, coach, control, history, launcher, lms_sync, media, notify,
+               recent_files, supervisor, todos, tray, web)
 from .canvas import CanvasClient, CanvasError
 from .config import CONFIG_PATH, PROJECT_ROOT, ConfigError, load_config
 from .envfile import load_token
@@ -14,6 +14,7 @@ from .store import Store
 
 ALREADY_RUNNING_EXIT_CODE = 3
 ENV_PATH = PROJECT_ROOT / ".env"
+_LEVEL_NAMES = {"quiet": "조용히", "normal": "보통", "strict": "빡빡하게"}
 
 
 def _run(cfg) -> int:
@@ -50,8 +51,7 @@ def _run(cfg) -> int:
         recent=lambda: recent_files.read_recent(recent_files.default_recent_folder()))
     server = _start_web(cfg, store, clock, log, reader)
     if server is not None:  # 페이지가 없으면 알림을 눌러도 갈 곳이 없다
-        recorder.notify = lambda key, message: notify.show_toast_async(
-            _page_url(cfg), message, lambda e: log("notify_error", type(e).__name__))
+        recorder.coach = _coach(cfg, store, clock, winapi, log)
     open_page = None
     if server is not None:  # 서버가 없으면 같은 포트의 다른 프로그램을 열지 않는다
         open_page = lambda: _open_page(cfg, log)
@@ -84,6 +84,27 @@ def _run(cfg) -> int:
             server.shutdown()
             server.server_close()
         store.close()
+
+
+def _coach(cfg, store, clock, winapi, log):
+    lms = None
+    if cfg.lms_url:
+        try:
+            lms = CanvasClient(cfg.lms_url, load_token(ENV_PATH))
+        except (ConfigError, CanvasError) as e:  # LMS 과제 알림만 못 보낸다
+            log("coach_error", type(e).__name__)
+    # coach 는 워커 스레드에서 돌므로 알림을 바로 보내고 실패를 기록한다.
+    return coach.Coach(
+        store, cfg, clock, notify=lambda message: notify.show_toast(_page_url(cfg), message),
+        opener=_com_open, list_windows=lambda: winapi.list_windows(web.PAGE_TITLE),
+        lms=lms, enabled=notify.toasts_enabled)
+
+
+def _com_open(target, program=None):
+    import comtypes
+
+    comtypes.CoInitialize()  # os.startfile 이 쓰는 셸 확장용
+    launcher.os_open(target, program)
 
 
 def _hotkeys(cfg, store, clock, open_page) -> dict:
@@ -148,12 +169,16 @@ def _status(cfg, store):
     print("상태:", "paused" if control.is_paused(store) else "running(일시정지 아님)")
     print("공부 모드:", "on" if control.is_hand_study(store) else "off")
     print("페이지:", _page_url(cfg))
+    print("관리 정도:", _LEVEL_NAMES[coach.level(store)])
+    quiet = coach.quiet_until(store)
+    if quiet and quiet > now:
+        print(f"조용한 시간: {quiet:%m-%d %H:%M} 까지")
     error, missing = store.get_state("media_error"), store.get_state("media_missing")
     if error or missing:
         names = "" if error else f": {missing}"
         print(f"미디어 정보 사용 불가 (창 제목 사용){names}")
     if not notify.toasts_enabled():
-        print("경고: 윈도우 알림이 꺼져 있어 이어하기 알림이 보이지 않습니다. "
+        print("경고: 윈도우 알림이 꺼져 있어 알림이 보이지 않습니다. "
               "설정 > 시스템 > 알림에서 켜 주세요.")
     records = store.records_between(midnight - timedelta(days=1), now)
     print("오늘 행 수:", sum(r.ts >= midnight for r in records))

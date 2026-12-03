@@ -418,11 +418,7 @@ class Store:
     def replace_course(self, course_id, assignments, announcements):
         """한 과목을 한 트랜잭션으로 교체한다. 없어진 과제는 지우지 않고 gone=1."""
         with self._lock, self._db:
-            self._db.execute("UPDATE assignments SET gone = 1 WHERE course_id = ?", (course_id,))
-            self._db.executemany(
-                "INSERT OR REPLACE INTO assignments VALUES (:id, :course_id, :name, :due_at, "
-                ":url, :submitted, :excused, :submitted_at, :graded_at, :online, 0)",
-                [{**a, "course_id": course_id} for a in assignments])
+            self._put_assignments(course_id, assignments)
             self._db.execute("DELETE FROM announcements WHERE course_id = ?", (course_id,))
             self._db.executemany(
                 "INSERT OR REPLACE INTO announcements VALUES "
@@ -495,6 +491,66 @@ class Store:
             for column, value in changes.items():
                 self._db.execute(f"UPDATE routines SET {column} = ? WHERE id = ?",
                                  (value, number))
+
+    def get_setting(self, key, default=""):
+        rows = self._rows("SELECT value FROM settings WHERE key = ?", (key,))
+        return rows[0]["value"] if rows else default
+
+    def set_setting(self, key, value):
+        with self._lock, self._db:
+            self._db.execute("INSERT OR REPLACE INTO settings VALUES (?, ?)", (key, value))
+
+    def add_decision(self, ts, observed, action, reason, suggestion_id):
+        with self._lock, self._db:
+            self._db.execute("INSERT INTO decisions VALUES (?, ?, ?, ?, ?)",
+                             (to_text(ts), observed, action, reason, suggestion_id))
+
+    def suggestions(self, unanswered=False) -> list[dict]:
+        return self._rows("SELECT * FROM suggestions WHERE ? = 0 OR reaction IS NULL "
+                          "ORDER BY ts, id", (int(unanswered),))
+
+    def add_suggestion(self, **values) -> int:
+        """values 의 키는 코드가 정한 열 이름이다."""
+        with self._lock, self._db:
+            return self._db.execute(
+                f"INSERT INTO suggestions ({', '.join(values)}) "
+                f"VALUES ({', '.join('?' * len(values))})", tuple(values.values())).lastrowid
+
+    def react(self, number, reaction, now, via) -> bool:
+        """아직 답이 없을 때만 남긴다."""
+        with self._lock, self._db:
+            return self._db.execute(
+                "UPDATE suggestions SET reaction = ?, reaction_ts = ?, via = ? "
+                "WHERE id = ? AND reaction IS NULL",
+                (reaction, to_text(now), via, number)).rowcount == 1
+
+    def set_delivery(self, number, delivery):
+        with self._lock, self._db:
+            self._db.execute("UPDATE suggestions SET delivery = ? WHERE id = ?",
+                             (delivery, number))
+
+    def set_suggestion_launch(self, number, launch_id):
+        with self._lock, self._db:
+            self._db.execute("UPDATE suggestions SET launch_id = ? WHERE id = ?",
+                             (launch_id, number))
+
+    def set_category(self, start, end, category):
+        with self._lock, self._db:
+            self._db.execute(
+                "UPDATE activity SET category = ?, todo_key = NULL WHERE ts BETWEEN ? AND ?",
+                (category, to_text(start), to_text(end)))
+
+    def replace_assignments(self, course_id, assignments):
+        """없어진 과제는 지우지 않고 gone=1. 공지는 그대로 둔다."""
+        with self._lock, self._db:
+            self._put_assignments(course_id, assignments)
+
+    def _put_assignments(self, course_id, assignments):
+        self._db.execute("UPDATE assignments SET gone = 1 WHERE course_id = ?", (course_id,))
+        self._db.executemany(
+            "INSERT OR REPLACE INTO assignments VALUES (:id, :course_id, :name, :due_at, "
+            ":url, :submitted, :excused, :submitted_at, :graded_at, :online, 0)",
+            [{**a, "course_id": course_id} for a in assignments])
 
     def wipe_all(self, include_todos=False) -> dict[str, int]:
         with self._lock:
