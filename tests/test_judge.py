@@ -1,10 +1,11 @@
-"""18-앞뒤, 19-확실·제외·기억·대체, 합격 기준 1번 준비."""
+"""18-앞뒤, 19-확실·제외·기억·대체·확신·모델, 합격 기준 1번 준비."""
 import pytest
 
 from conftest import run_ticks
 from stage3 import add_todo, front, start
 from stage5 import config, rows
-from stage6 import (APP, LECTURE, VAGUE, FakeSDK, choice, make_recorder, results, watch)
+from stage6 import (APP, LECTURE, VAGUE, FakeSDK, choice, make_recorder, results, schema_of,
+                    watch)
 
 REPORT = "가짜 보고서 작성 - Word"   # 규칙 3
 EXPERIMENT = "가짜 실험 정리 - Word"
@@ -177,3 +178,42 @@ def test_rules_result_saved_and_unchanged(cfg, store, probe, clock):
     saved = rows(cfg.data_dir, "judgments", "ts, rules_category, rules_todo_key, rules_rule")
     assert sorted(saved) == expected
     assert "llm" in {s for (s,) in rows(cfg.data_dir, "judgments", "source")}
+
+
+def test_confidence_asked_for(cfg, store, probe, clock):
+    add_todo(store)
+    sdk = FakeSDK(choice("T1"))
+    watch(recorder(cfg, store, probe, clock, sdk), probe, clock, VAGUE, 330)
+
+    schema = schema_of(sdk.requests[0])
+    assert set(schema["properties"]["confidence"]["enum"]) == {"high", "medium", "low"}
+    assert "confidence" in schema["required"]
+    assert "확실한 근거가 없으면 unknown" in sdk.sent
+
+
+@pytest.mark.parametrize("value", ["T1", "study"])
+def test_low_confidence_not_used(cfg, store, probe, clock, value):
+    add_todo(store)
+    sdk = FakeSDK(choice(value, confidence="low"))
+    watch(recorder(cfg, store, probe, clock, sdk), probe, clock, VAGUE, 330)
+    watch(recorder(cfg, store, probe, clock, sdk), probe, clock, VAGUE, 330)
+
+    assert len(sdk.requests) == 1
+    assert results(store, clock, VAGUE) == {("rest", None)}
+
+
+def test_medium_confidence_used(cfg, store, probe, clock):
+    key = add_todo(store)
+    sdk = FakeSDK(choice("T1", confidence="medium"))
+    watch(recorder(cfg, store, probe, clock, sdk), probe, clock, VAGUE, 330)
+    assert results(store, clock, VAGUE) == {("task", key)}
+
+
+@pytest.mark.parametrize("settings, model", [
+    ({}, "gemma3:4b"), ({"llm_model": "fake-model:1b"}, "fake-model:1b")])
+def test_model_saved_with_answer(data_dir, store, probe, clock, settings, model):
+    add_todo(store)
+    cfg = config(data_dir, **settings)
+    watch(recorder(cfg, store, probe, clock, FakeSDK(choice("T1"))), probe, clock, VAGUE, 330)
+    assert rows(data_dir, "title_cache", "model") == [(model,)]
+    assert rows(data_dir, "llm_calls", "model") == [(model,)]

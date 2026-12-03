@@ -165,3 +165,35 @@ def test_stage6_limits(tmp_path):
     assert (default.llm_daily_limit, default.ask_daily_limit) == (100, 5)
     cfg = _load(tmp_path, "llm_daily_limit = 7\nask_daily_limit = 2\n")
     assert (cfg.llm_daily_limit, cfg.ask_daily_limit) == (7, 2)
+
+
+# 6단계 — 19-설정 (로컬 LLM)
+def test_llm_defaults_and_change(tmp_path):
+    from deskmate.config import load_config
+
+    default = load_config(None)
+    assert (default.llm_provider, default.llm_model, default.ollama_url) == (
+        "ollama", "", "http://127.0.0.1:11434")
+    cfg = _load(tmp_path, 'llm_provider = "anthropic"\nllm_model = "fake-model"\n'
+                          'ollama_url = "http://127.0.0.1:12345"\n')
+    assert (cfg.llm_provider, cfg.llm_model, cfg.ollama_url) == (
+        "anthropic", "fake-model", "http://127.0.0.1:12345")
+
+
+@pytest.mark.parametrize("key, value", [
+    ("llm_provider", "other"),
+    ("ollama_url", "http://localhost:11434"),
+    ("ollama_url", "http://192.168.0.2:11434"),
+    ("ollama_url", "http://ollama.example.com:11434"),
+    ("ollama_url", "http://127.0.0.1.example.com:11434"),
+    ("ollama_url", "http://127.0.0.1@example.com:11434"),
+    ("ollama_url", "http://user@127.0.0.1:11434"),
+    ("ollama_url", "https://127.0.0.1:11434"),
+    ("ollama_url", "http://127.0.0.1:11434/path"),
+    ("ollama_url", ""),
+])
+def test_llm_settings_refused(tmp_path, key, value):
+    from deskmate.config import ConfigError
+
+    with pytest.raises(ConfigError, match=f"설정 값이 잘못됨: {key}"):
+        _load(tmp_path, f'{key} = "{value}"\n')

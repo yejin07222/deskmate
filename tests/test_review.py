@@ -4,7 +4,7 @@ import pytest
 from lms_fakes import FakeCanvas, assignment, client, seed_assignment, seed_course
 from stage3 import Opener
 from stage5 import Alerts, at, config, rows, seed_activity, seed_suggestion
-from stage6 import KEY, FakeSDK, make_llm, verdict
+from stage6 import KEY, FakeSDK, make_llm, schema_of, verdict
 
 TITLE = "가짜 보고서 작성"
 NEXT_DEFAULT = f"지금 {TITLE} 할까요?"
@@ -124,7 +124,9 @@ def test_later_reminder_not_reviewed(make, data_dir):
 @pytest.mark.parametrize("settings", [
     {"answer": verdict(send=False)},
     {"answer": RuntimeError("x")},
-    {"key": None},
+    {"answer": ConnectionRefusedError()},
+    {"answer": TimeoutError()},
+    {"key": None, "llm_provider": "anthropic"},
     {"llm_daily_limit": 1, "answer": verdict(send=False), "used": True},
     {"stop_reason": "refusal"},
 ])
@@ -145,7 +147,7 @@ def test_risk_message_only(make):
     case.todo(SOON)
     case.check()
     assert case.alerts.sent == [f"{TITLE} 마감 전에 볼까요?"]
-    schema = case.sdk.requests[0]["output_config"]["format"]["schema"]
+    schema = schema_of(case.sdk.requests[0])
     assert set(schema["properties"]) == {"message"}
     assert [(r[0], r[3]) for r in case.reviews()] == [("risk", None)]
 
@@ -165,8 +167,9 @@ def test_message(make, message, used):
 
 
 @pytest.mark.parametrize("settings", [
-    {"answer": RuntimeError("x")}, {"key": None}, {"stop_reason": "refusal"},
-    {"answer": "그냥 글"}])
+    {"answer": RuntimeError("x")}, {"answer": ConnectionRefusedError()},
+    {"answer": TimeoutError()}, {"key": None, "llm_provider": "anthropic"},
+    {"stop_reason": "refusal"}, {"answer": "그냥 글"}])
 def test_failure_keeps_rule_decision(make, settings):
     case = make(**settings)
     case.todo()

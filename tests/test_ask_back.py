@@ -186,3 +186,14 @@ def test_study_button_remembers_titles(make, store, clock, data_dir):
     case.watch(VAGUE, 60)
     assert {a.category for a in store.activity_between(began, clock.now())} == {"study"}
     assert rows(data_dir, "title_answers")
+
+
+@pytest.mark.parametrize("value", ["T1", "study"])
+def test_asks_when_confidence_low(make, store, clock, value):
+    """low 답은 반영하지 않고, 추측으로도 쓰지 않는다."""
+    add_todo(store)
+    case = make(sdk=FakeSDK(choice(value, confidence="low")))
+    case.watch(VAGUE, 480)
+    (row,) = case.asked()
+    assert row["message"] == "쉬는 중인가요?"
+    assert results(store, clock, VAGUE) == {("rest", None)}
