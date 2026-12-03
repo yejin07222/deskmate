@@ -108,7 +108,7 @@ def test_check_and_uncheck(app, store, clock):
     text = page(app)
     done = row(text, "가짜 체크할 일")
     assert "완료 해제" in done and ">시작</button>" not in done
-    assert titles(text) == ["가짜 남는 일", "가짜 체크할 일"]
+    assert titles(text) == ["가짜 체크할 일", "가짜 남는 일"]  # 체크한 일은 "오늘" 칸
 
     assert post(app, "/undo", key=key) == 303
     assert ">시작</button>" in row(page(app), "가짜 체크할 일")
