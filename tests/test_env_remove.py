@@ -212,3 +212,16 @@ def test_excluded_item_not_shown(store, data_dir, clock, todo):
     app = web.App(store, cfg, clock, Opener(), lambda: ())
     store.add_env_removed(todo, *REPORT, "auto", clock.now())
     assert "report.docx" not in page(app)
+
+
+@pytest.mark.parametrize("action, count", [("open", 0), ("ask", 1)])
+def test_notification_opens(app, store, data_dir, todo, action, count):
+    """X-2: 알림 버튼으로 연 것은 세고, 저절로 연 것은 세지 않는다."""
+    from stage5 import seed_suggestion
+
+    history(store, todo, REPORT, (True, True), source="suggestion")
+    for number, launch in enumerate(store.launches(), 1):
+        seed_suggestion(data_dir, number, T0, target=todo, action=action, reaction="accept")
+        store.set_suggestion_launch(number, launch["id"])
+    page(app)
+    assert len(removed(data_dir)) == count
