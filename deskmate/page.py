@@ -2,36 +2,54 @@
 import base64
 import hashlib
 
-STYLE = """
+# 색만 다르다. 배치와 글꼴은 같다. 새 창도 같은 틀을 쓰면 그대로 적용된다.
+_KEYS = ("bg", "text", "sub", "title", "title_text", "button", "button_text", "panel", "line",
+         "hover", "border", "shadow", "urgent")
+THEMES = {name: (label, dict(zip(_KEYS, colors.split()))) for name, label, colors in (
+    ("mint", "민트회색", "#fcfdfc #302c29 #8f8780 #7a828b #fcfdfc #8fb8aa #12302a #dfece7 "
+                         "#e3ece8 #f1f5f3 #3a3532 #3a3532 #8e463f"),
+    ("ash", "애쉬그레이", "#efefec #302c29 #77746f #6b6b68 #fcfdfc #8f9e98 #151d1a #e0e2de "
+                          "#d9dbd7 #e6e7e3 #3a3a38 #3a3a38 #8a3f38"),
+    ("lime", "블랙+라임", "#232323 #e4e4e2 #a5a5a1 #0d0d0d #e4e4e2 #a9b27c #1c1c1b #30332a "
+                          "#3a3a38 #2d2d2c #77776f #000000 #ff9a8f"),
+    ("cream", "크림", "#fffaf3 #302c29 #87796c #8a7563 #fffaf3 #e0894a #ffffff #f8ead9 "
+                      "#f0e4d6 #fbf1e5 #4a3d33 #4a3d33 #a3362b"))}
+
+
+def _variables(values):
+    return "".join(f"--{key}:{value};" for key, value in values.items())
+
+
+_LAYOUT = """
 @font-face{font-family:neodgm;src:url(/font) format("woff2")}
 *{box-sizing:border-box;font-family:neodgm,monospace}
 html,body{height:100%;margin:0}
-body{display:flex;flex-direction:column;background:#fcfdfc;color:#302c29;font-size:15px;
-border:2px solid #3a3532;box-shadow:4px 4px 0 #3a3532;height:calc(100% - 4px);
+body{display:flex;flex-direction:column;background:var(--bg);color:var(--text);font-size:15px;
+border:2px solid var(--border);box-shadow:4px 4px 0 var(--shadow);height:calc(100% - 4px);
 width:calc(100% - 4px)}
-header{display:flex;justify-content:space-between;align-items:center;background:#7a828b;
-color:#fcfdfc;padding:4px 8px}
+header{display:flex;justify-content:space-between;align-items:center;background:var(--title);
+color:var(--title_text);padding:4px 8px}
 h1,h2,h3,b,strong,th{font-weight:normal}
 header h1{font-size:15px;margin:0}
-header a{color:#fcfdfc;text-decoration:none}
+header a{color:var(--title_text);text-decoration:none}
 main{overflow:auto;padding:8px;flex:1}
-a{color:#302c29}
-#top{background:#dfece7;text-align:center;padding:8px;max-height:55%;overflow:auto}
+a{color:var(--text)}
+#top{background:var(--panel);text-align:center;padding:8px;max-height:55%;overflow:auto}
 #top p{margin:4px}
 #timer,.clock{font-size:32px}
-.sub,.note,small,.chips{color:#8f8780;font-size:13px}
+.sub,.note,small,.chips{color:var(--sub);font-size:13px}
 .notice{text-decoration:underline}
 #todos{flex:1;overflow:auto;margin:0;padding:0;list-style:none;min-height:60px}
-.todo{display:flex;gap:6px;align-items:flex-start;padding:6px 8px;border-bottom:1px solid #e3ece8}
-.group{padding:3px 8px;font-size:13px;color:#8f8780;border-bottom:1px solid #e3ece8}
+.todo{display:flex;gap:6px;align-items:flex-start;padding:6px 8px;border-bottom:1px solid var(--line)}
+.group{padding:3px 8px;font-size:13px;color:var(--sub);border-bottom:1px solid var(--line)}
 .group form{margin:0}
-button.head{border:0;background:none;padding:0;font-size:13px;color:#8f8780}
-.todo:hover{background:#f1f5f3}
-.todo.current{background:#dfece7}
-.todo.done .title{text-decoration:line-through;color:#8f8780}
+button.head{border:0;background:none;padding:0;font-size:13px;color:var(--sub)}
+.todo:hover{background:var(--hover)}
+.todo.current{background:var(--panel)}
+.todo.done .title{text-decoration:line-through;color:var(--sub)}
 .info{flex:1;min-width:0;overflow-wrap:anywhere}
 .note,small{display:block}
-.urgent{color:#9a4f47}
+.urgent{color:var(--urgent)}
 .chips{display:none}
 .todo:hover .chips,.todo:focus-within .chips,.chips.open{display:block}
 .goaledit{display:none;font-size:13px}
@@ -40,25 +58,28 @@ button.head{border:0;background:none;padding:0;font-size:13px;color:#8f8780}
 .goaledit input{width:6em}
 .chip.gone{opacity:.6}
 button.x{border:0;background:none;font-size:13px;padding:0 2px}
-.chip{display:inline-block;border:1px solid #e3ece8;padding:0 4px;margin:2px 2px 0 0;
-background:#fcfdfc}
+.chip{display:inline-block;border:1px solid var(--line);padding:0 4px;margin:2px 2px 0 0;
+background:var(--bg)}
 form{display:inline-block;margin:2px}
-button,summary,input,select{font-size:15px;color:#302c29;background:#fcfdfc;
-border:2px solid #3a3532;border-radius:0;padding:2px 8px}
+button,summary,input,select{font-size:15px;color:var(--text);background:var(--bg);
+border:2px solid var(--border);border-radius:0;padding:2px 8px}
 button,summary{cursor:pointer}
-button.go{background:#8fb8aa;color:#12302a}
+button.go{background:var(--button);color:var(--button_text)}
 button.check{border:0;background:none;padding:0 2px}
-.danger{color:#9a4f47}
+.danger{color:var(--urgent)}
 .actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:flex-start;
-padding:6px;border-top:1px solid #e3ece8;max-height:45%;overflow:auto}
+padding:6px;border-top:1px solid var(--line);max-height:45%;overflow:auto}
 summary{list-style:none}
 label,.actions input,.actions select{display:block;margin:4px 0}
 label input[type=checkbox]{display:inline}
 footer summary{display:inline-block}
-footer{border-top:1px solid #e3ece8;padding:4px 8px;text-align:right;font-size:13px}
+footer{border-top:1px solid var(--line);padding:4px 8px;text-align:right;font-size:13px}
 table{border-collapse:collapse;font-size:13px}
 pre{white-space:pre-wrap;font-size:13px}
 """
+STYLE = "".join(f"\nbody[data-theme={name}]{{{_variables(values)}}}"
+                for name, (_, values) in THEMES.items()) + _LAYOUT
+
 
 # 타이머는 서버와 브라우저의 시계 차이를 타지 않게 지난 초에서 이어 센다.
 # /state 가 바뀌면 새로 그린다. 입력 중이거나 펼친 칸이 있으면 기다린다.

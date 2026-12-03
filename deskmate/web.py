@@ -88,7 +88,7 @@ class App:
                  "/done": self._done, "/undo": self._done, "/pause": self._pause,
                  "/config": self._config, "/wipe": self._wipe,
                  "/env/remove": self._env_remove, "/env/restore": self._env_restore,
-                 "/fold": self._fold, "/goal": self._set_goal, "/routine/start": self._routine_start}
+                 "/fold": self._fold, "/goal": self._set_goal, "/theme": self._set_theme, "/routine/start": self._routine_start}
         if method != "POST" or path not in posts:
             return self._reply(404, "없음")
 
@@ -105,7 +105,7 @@ class App:
             self.store.add_event(self.clock.now(), "web_error", type(e).__name__)
             return self._reply(500, f"처리하지 못했어요 (오류: {type(e).__name__})")
         back = "/label" if path.startswith("/label") else "/"
-        if path in ("/pause", "/config") or fields.get("back") == "settings":
+        if path in ("/pause", "/config", "/theme") or fields.get("back") == "settings":
             back = "/settings"
         return refused or (303, {**_HEADERS, "Location": back}, b"")
 
@@ -236,13 +236,23 @@ class App:
         return status, dict(_HEADERS), text.encode("utf-8")
 
     def _document(self, body, state=""):
-        data = f' data-state="{state}"' if state else ""
+        data = f' data-theme="{self._theme()}"' + (f' data-state="{state}"' if state else "")
         return ('<!doctype html><html lang="ko"><meta charset="utf-8">'
                 '<meta name="viewport" content="width=device-width">'
                 f'<title>{PAGE_TITLE}</title><link rel="icon" href="/favicon.ico">'
                 f"<style>{page.STYLE}</style><body{data}>"
                 '<header><h1>DeskMate</h1><a href="/settings" aria-label="설정">⚙</a></header>'
                 f"{body}<script>{page.SCRIPT}</script></body></html>")
+
+    def _theme(self) -> str:
+        name = self.store.get_setting("theme")
+        return name if name in page.THEMES else "mint"
+
+    def _set_theme(self, path, fields, now):
+        name = fields.get("name", "")
+        if name not in page.THEMES:
+            return self._reply(400, "없는 테마")
+        self.store.set_setting("theme", name)
 
     def _form(self, path, label, inputs="", style="", aria="", values=None, **more):
         hidden = "".join(
@@ -548,7 +558,7 @@ class App:
             session.current(self.store), session.is_auto(self.store),
             control.is_hand_study(self.store), control.is_paused(self.store),
             self._status_text(), coach.level(self.store), self._resuming(items),
-            str(self.clock.now().date()),
+            str(self.clock.now().date()), self._theme(),
             [r["id"] for r in coach.open_suggestions(self.store, self.clock.now())],
             [(t.key, t.title, str(t.due), t.done) for t in items + checked], self.store.goals(),
             [(r["id"], r["answer"], r["active"]) for r in self.store.routines()],
@@ -612,12 +622,15 @@ class App:
             ai += f" · 마지막 오류 {html.escape(error)}"
         pause = self._form("/pause", "다시 기록" if paused else "일시정지",
                            on="0" if paused else "1")
+        themes = "".join(self._form("/theme", label, name=name)
+                         for name, (label, _) in page.THEMES.items())
+        themes = f"<h3>색 테마: {page.THEMES[self._theme()][0]}</h3>{themes}"
         links = "".join(f'<li><a href="{path}">{name}</a></li>' for path, name in (
             ("/decisions", "결정 기록"), ("/label", "정답 붙이기"),
             ("/help/hotkeys", "단축키 안내"), ("/help/records", "무엇을 기록하나요"),
             ("/help/about", "DeskMate 정보")))
         return self._sub_page("설정", (
-            f"{self._levels(open_=True)}<h3>기록</h3>{pause}"
+            f"{self._levels(open_=True)}{themes}<h3>기록</h3>{pause}"
             f"{self._routines()}<h3>설정 파일</h3>{self._form('/config', '설정 파일 열기')}"
             f'<h3>연결 상태</h3><p>LMS: {lms}</p><p>로컬 AI: {ai}</p><ul>{links}</ul>'
             '<p><a class="danger" href="/wipe">기록 전부 지우기</a></p>'), back="/")
