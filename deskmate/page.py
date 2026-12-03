@@ -23,6 +23,9 @@ a{color:#302c29}
 .notice{text-decoration:underline}
 #todos{flex:1;overflow:auto;margin:0;padding:0;list-style:none;min-height:60px}
 .todo{display:flex;gap:6px;align-items:flex-start;padding:6px 8px;border-bottom:1px solid #e3ece8}
+.group{padding:3px 8px;font-size:13px;color:#8f8780;border-bottom:1px solid #e3ece8}
+.group form{margin:0}
+button.head{border:0;background:none;padding:0;font-size:13px;color:#8f8780}
 .todo:hover{background:#f1f5f3}
 .todo.current{background:#dfece7}
 .todo.done .title{text-decoration:line-through;color:#8f8780}

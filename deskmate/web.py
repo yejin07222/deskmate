@@ -28,6 +28,7 @@ _BUTTONS = (("start", "지금 시작"), ("later", "30분 뒤에"), ("rest", "지
 _ASK_BUTTONS = (("yes", "맞다"), ("no", "아니다"))
 _LEVELS = dict(zip(decide.LEVELS, ("조용히", "보통", "빡빡하게")))
 _FIRST_TIME = "처음이라 열 게 없어요. 이제부터 기억할게요"
+_GROUPS = (("today", "오늘"), ("week", "이번 주"), ("long", "길게 하는 일"))
 _UNITS = {"daily": "매일", "weekdays": "평일"}
 _HEADERS = {
     "Content-Type": "text/html; charset=utf-8",
@@ -86,7 +87,8 @@ class App:
                  "/label": self._label, "/label/sample": self._label_sample,
                  "/done": self._done, "/undo": self._done, "/pause": self._pause,
                  "/config": self._config, "/wipe": self._wipe,
-                 "/env/remove": self._env_remove, "/env/restore": self._env_restore}
+                 "/env/remove": self._env_remove, "/env/restore": self._env_restore,
+                 "/fold": self._fold, "/routine/start": self._routine_start}
         if method != "POST" or path not in posts:
             return self._reply(404, "없음")
 
@@ -402,15 +404,79 @@ class App:
         todo = offer and next((t for t in items if t.key == offer["todo_key"]), None)
         return todo.key if todo and not todo.submitted else None
 
+    def _today_routines(self) -> list[dict]:
+        """오늘이 차례인 확인된 반복 일."""
+        now = self.clock.now()
+        return [row for row in self.store.routines()
+                if row["answer"] == 1 and row["active"] and decide._routine_day(row, now)
+                and routine.allowed(self.store, self.cfg, row)]
+
+    def _group_of(self, todo, today_keys) -> str:
+        if todo.key in today_keys:
+            return "today"
+        if todo.due is None:
+            return "long"
+        days = (todo.due.date() - self.clock.now().date()).days
+        return "today" if days <= 1 else "week" if days <= 7 else "long"
+
+    def _routine_line(self, row):
+        name = html.escape(routine.label(self.store, row["kind"], row["value"]))
+        when = f"{row['minute'] // 60:02d}:{row['minute'] % 60:02d}"
+        return (f'<li class="todo routine"><div class="info"><span class="title">{name}</span>'
+                f'<span class="note">반복 일 · {when}</span></div>'
+                f'{self._form("/routine/start", "시작", style="go", id=row["id"])}</li>')
+
+    def _list(self, current, resuming) -> str:
+        """세 칸의 줄. 칸 안에서는 이어할 일, 마감순, 체크한 일 순."""
+        items, checked = self._listed()
+        spent = totals.by_task(self.store, self.cfg, self.clock.now())
+        routines = self._today_routines()
+        today_keys = {resuming} | {r["value"] for r in routines if r["kind"] == "todo"}
+        rows = {name: [] for name, _ in _GROUPS}
+        for todo in sorted(items, key=lambda t: t.key != resuming):
+            rows[self._group_of(todo, today_keys)].append((todo, spent.get(todo.key)))
+        lines = {name: [self._line(t, current, s, resuming) for t, s in found]
+                 for name, found in rows.items()}
+        lines["today"] += [self._routine_line(r) for r in routines if r["kind"] != "todo"]
+        lines["today"] += [self._line(t, current, spent.get(t.key), resuming) for t in checked]
+
+        parts = []
+        for name, title in _GROUPS:
+            label = f"{title} ({len(lines[name])})"
+            folded = name != "today" and self.store.get_setting(f"fold_{name}") == "1"
+            if name != "today":
+                label = self._form("/fold", f"{'▸' if folded else '▾'} {label}",
+                                   style="head", group=name)
+            parts.append(f'<li class="group" data-group="{name}">{label}</li>')
+            if not folded:
+                parts += lines[name]
+        return "".join(parts)
+
+    def _fold(self, path, fields, now):
+        name = fields.get("group", "")
+        if name not in ("week", "long"):
+            return self._reply(400, "접을 수 없는 칸")
+        key = f"fold_{name}"
+        self.store.set_setting(key, "" if self.store.get_setting(key) == "1" else "1")
+
+    def _routine_start(self, path, fields, now):
+        number = _number(fields.get("id"))
+        row = next((r for r in self._today_routines()
+                    if r["id"] == number and r["kind"] != "todo"), None)
+        if row is None:
+            return self._reply(404, "오늘 열 수 있는 반복 일이 아니에요.")
+        opened = launcher.open_one(self.store, self.cfg, row["kind"], row["value"],
+                                   self.list_windows(), self.opener)
+        self._notice = (f"{row['value']} 열었어요" if opened
+                        else f"{row['value']}: 이미 열려 있거나 열 수 없어요")
+
     def _page(self):
         for todo in self._todos():
             env_remove.update(self.store, todo.key, self.clock.now())
-        items, checked = self._listed()
+        items, _ = self._listed()
         current = session.current(self.store)
         spent = totals.by_task(self.store, self.cfg, self.clock.now())
-        resuming = self._resuming(items)
-        ordered = sorted(items, key=lambda t: t.key != resuming) + checked
-        lines = "".join(self._line(t, current, spent.get(t.key), resuming) for t in ordered)
+        lines = self._list(current, self._resuming(items))
         state = self._state()
         return self._document(
             f"{self._top(items, current, spent)}<ul id=\"todos\">{lines}</ul>"
@@ -423,6 +489,7 @@ class App:
             session.current(self.store), session.is_auto(self.store),
             control.is_hand_study(self.store), control.is_paused(self.store),
             self._status_text(), coach.level(self.store), self._resuming(items),
+            str(self.clock.now().date()),
             [r["id"] for r in coach.open_suggestions(self.store, self.clock.now())],
             [(t.key, t.title, str(t.due), t.done) for t in items + checked],
             [(r["id"], r["answer"], r["active"]) for r in self.store.routines()],
