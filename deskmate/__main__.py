@@ -315,6 +315,9 @@ def _parser():
     score = commands.add_parser("eval", help="합격 기준 1~5 계산")
     score.add_argument("--models", help="쉼표로 나눈 모델 이름. 정답 붙은 틱을 다시 묻는다")
     score.add_argument("--allow-api", action="store_true", help="Claude 모델 사용 (비용)")
+    demo = commands.add_parser("demo", help="가짜 데이터로 돌려보기")
+    demo.add_argument("--port", type=int, default=8766)
+    demo.add_argument("--ollama", action="store_true", help="가짜 답 대신 내 Ollama 사용")
     wipe = commands.add_parser("wipe")
     wipe.add_argument("--yes", action="store_true")
     wipe.add_argument("--all", action="store_true", help="할 일과 LMS 내용까지 삭제")
@@ -351,6 +354,10 @@ def main(argv=None) -> int:
         if winapi.acquire_single_instance("Local\\DeskMate-supervisor"):
             supervisor.run_supervised([sys.executable, "-m", "deskmate", "run"])
         return 0
+    if args.command == "demo":  # 설정·토큰·data/ 를 읽지 않는다
+        from . import demo
+
+        return demo.serve(args.port, args.ollama)
     if "autostart" in args.command:
         return _autostart(args.command)
 
