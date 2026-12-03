@@ -4,12 +4,12 @@ import time
 from datetime import datetime, timedelta
 
 from . import companion, control, history, idle_review, resume, routine, session
-from .models import ACTIVE, AWAY, EXCLUDED, KST, READING, AudioSource, Record
+from .models import ACTIVE, AWAY, EXCLUDED, KST, OWN, READING, AudioSource, Record
 from .presence import decide_presence
 from .privacy import WEB_BROWSERS, has_excluded_word, redact_title
 from .recent_files import Resolver
 from .todos import list_todos
-from .windows import visible_windows, window_file
+from .windows import is_own_window, visible_windows, window_file
 
 CRASH_EXIT_CODE = 1
 
@@ -52,9 +52,11 @@ class Recorder:
         hand_study = control.is_hand_study(self.store)
         filled = self._fill_gap(sample.ts, hand_study)
 
-        if self._is_excluded(sample):
+        # DeskMate 화면을 보는 시간도 같게 처리한다. reason 은 화면의 지금 상태가 건너뛰는 데 쓴다.
+        own = is_own_window(sample.app, sample.title or "")
+        if own or self._is_excluded(sample):
             # 시각만 남긴다. 앱, 제목, 소리, 걸린 단어는 저장하지 않는다.
-            record = Record(sample.ts, "", None, EXCLUDED, EXCLUDED)
+            record = Record(sample.ts, "", None, EXCLUDED, OWN if own else EXCLUDED)
             self.store.insert_records([record])
             self._last_ts = sample.ts
             # 제외 틱에는 열린 창을 알 수 없으므로 묻지 않는다.

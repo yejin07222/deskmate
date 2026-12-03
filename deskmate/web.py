@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 from . import (__version__, coach, control, decide, env_remove, environment, goal, history, judge, labels,
                launcher, page, resume, routine, session, todos, totals)
 from .config import CONFIG_PATH, PROJECT_ROOT, WEEKDAYS
+from .models import OWN
 from .privacy import has_excluded_word
 from .store import from_text, to_text
 
@@ -406,8 +407,14 @@ class App:
         now = self.clock.now()
         if control.is_paused(self.store):
             return "일시정지 중"
-        last = self.store.activity_between(now - timedelta(minutes=1), now)
-        if not last:
+        # DeskMate 화면을 보는 동안은 그 직전 상태를 보여준다.
+        records = self.store.records_between(now - timedelta(hours=12), now)
+        until = now
+        while records and records[-1].reason == OWN:
+            until = records.pop().ts
+        last = self.store.activity_between(until - timedelta(minutes=1), records[-1].ts
+                                           ) if records else []
+        if not last or last[-1].ts < until - timedelta(minutes=1):
             return "기록 없음"
         return {"rest": "쉬는 중", "away": "자리 비움", "study": "공부 중",
                 "task": "할 일 하는 중"}.get(last[-1].category, "기록 제외")

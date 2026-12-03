@@ -6,6 +6,7 @@ KST = timezone(timedelta(hours=9))
 
 ACTIVE, READING, AWAY = "active", "reading", "away"
 EXCLUDED = "excluded"  # 기록 제외 단어에 걸린 틱
+OWN = "own"  # 제외 틱 중 DeskMate 화면을 보던 것 (Record.reason)
 
 
 @dataclass(frozen=True)
