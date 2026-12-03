@@ -115,6 +115,7 @@ class LLM:
 
     def _ollama(self, system, content, schema) -> str:
         body = {"model": self.model, "stream": False, "format": schema,
+                "keep_alive": self.cfg.ollama_keep_alive,
                 "options": {"temperature": 0, "num_predict": MAX_TOKENS},
                 "messages": [{"role": "system", "content": system},
                              {"role": "user", "content": content}]}

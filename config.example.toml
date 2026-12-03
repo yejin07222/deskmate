@@ -61,6 +61,8 @@ llm_provider = "ollama"
 llm_model = ""
 # 127.0.0.1 만 됩니다.
 ollama_url = "http://127.0.0.1:11434"
+# 답한 뒤 모델을 메모리에 두는 시간. "0" 은 바로 내림. 길게 두면 다음 답이 빠르지만 메모리를 계속 씁니다.
+ollama_keep_alive = "30s"
 # 하루 LLM 호출 상한, 하루 되묻기 상한
 llm_daily_limit = 100
 ask_daily_limit = 5

@@ -54,6 +54,7 @@ class Config:
     llm_provider: str = "ollama"  # "ollama" | "anthropic"
     llm_model: str = ""  # 비우면 제공자 기본값
     ollama_url: str = "http://127.0.0.1:11434"  # 127.0.0.1 만
+    ollama_keep_alive: str = "30s"  # 답한 뒤 모델을 메모리에 두는 시간. "0" 은 바로 내림
     llm_daily_limit: int = 100
     ask_daily_limit: int = 5
 
@@ -87,9 +88,15 @@ def parse_ollama_url(text) -> bool:
     return bool(match) and 0 < int(match[1]) < 65536
 
 
+def parse_keep_alive(text) -> bool:
+    """"0" 이나 숫자+단위. 계속 올려 두는 음수는 받지 않는다."""
+    return bool(re.fullmatch(r"0|[0-9]+(ms|s|m|h)", text))
+
+
 _FORMATS = {"work_hours": parse_span, "class_times": parse_class}
 _STRINGS = {"llm_provider": lambda v: v in ("ollama", "anthropic"),
-            "ollama_url": parse_ollama_url}
+            "ollama_url": parse_ollama_url,
+            "ollama_keep_alive": parse_keep_alive}
 
 
 def _convert(key, value, default):
