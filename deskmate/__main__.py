@@ -5,7 +5,7 @@ import threading
 from datetime import timedelta
 
 from . import (autostart, control, history, launcher, lms_sync, media, notify, recent_files, supervisor,
-               todos, web)
+               todos, tray, web)
 from .canvas import CanvasClient, CanvasError
 from .config import CONFIG_PATH, PROJECT_ROOT, ConfigError, load_config
 from .envfile import load_token
@@ -52,29 +52,64 @@ def _run(cfg) -> int:
     if server is not None:  # 페이지가 없으면 알림을 눌러도 갈 곳이 없다
         recorder.notify = lambda key, message: notify.show_toast_async(
             _page_url(cfg), message, lambda e: log("notify_error", type(e).__name__))
+    open_page = None
+    if server is not None:  # 서버가 없으면 같은 포트의 다른 프로그램을 열지 않는다
+        open_page = lambda: _open_page(cfg, log)
     hotkeys = None
     try:
-        hotkeys = winapi.HotkeyListener({
-            cfg.hotkey_pause: lambda: control.set_paused(
-                store, not control.is_paused(store), clock.now()),
-            cfg.hotkey_hand_study: lambda: control.set_hand_study(
-                store, not control.is_hand_study(store)),
-        }, on_error=lambda e: log("hotkey_error", e))
+        hotkeys = winapi.HotkeyListener(_hotkeys(cfg, store, clock, open_page),
+                                        on_error=lambda e: log("hotkey_error", e))
         hotkeys.start()
     except ValueError as e:  # 단축키 설정이 틀려도 기록은 계속한다
         log("hotkey_error", e)
         print(e)
+    icon = None
+    try:
+        icon = winapi.TrayIcon(tray.Controls(store, clock, open_page),
+                               on_error=lambda e: log("tray_error", e))
+        icon.start()
+    except Exception as e:  # 아이콘이 없어도 기록은 계속한다
+        log("tray_error", e)
+        icon = None
     try:
         return recorder.run(threading.Event())
     except KeyboardInterrupt:
         return 0
     finally:
+        if icon is not None:
+            icon.stop()
         if hotkeys is not None:
             hotkeys.stop()
         if server is not None:
             server.shutdown()
             server.server_close()
         store.close()
+
+
+def _hotkeys(cfg, store, clock, open_page) -> dict:
+    """{단축키: 할 일}. 열기 단축키가 다른 것과 겹치면 기존 기능이 우선."""
+    hotkeys = {
+        cfg.hotkey_pause: lambda: control.set_paused(
+            store, not control.is_paused(store), clock.now()),
+        cfg.hotkey_hand_study: lambda: control.set_hand_study(
+            store, not control.is_hand_study(store)),
+    }
+    key = cfg.hotkey_open
+    taken = {k.replace(" ", "").lower() for k in hotkeys}
+    if open_page is not None and key and key.replace(" ", "").lower() not in taken:
+        hotkeys[key] = open_page
+    return hotkeys
+
+
+def _open_page(cfg, log):
+    """기본 브라우저로 할 일 페이지를 연다. 단축키·트레이 스레드에서 부른다."""
+    try:
+        import comtypes
+
+        comtypes.CoInitialize()  # os.startfile 이 쓰는 셸 확장용
+        launcher.os_open(_page_url(cfg))
+    except OSError as e:
+        log("open_page_error", type(e).__name__)
 
 
 def _page_url(cfg) -> str:

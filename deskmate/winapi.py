@@ -3,6 +3,7 @@ import ctypes
 import threading
 from ctypes import wintypes
 
+from . import tray
 from .models import Sample, Window
 
 MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, MOD_NOREPEAT = 0x1, 0x2, 0x4, 0x8, 0x4000
@@ -288,3 +289,178 @@ def acquire_single_instance(name: str) -> bool:
         return False
     _mutexes.append(handle)
     return True
+
+
+_WM_DESTROY, _WM_CLOSE, _WM_NULL, _WM_TIMER = 0x0002, 0x0010, 0x0000, 0x0113
+_WM_LBUTTONUP, _WM_RBUTTONUP, _WM_TRAY = 0x0202, 0x0205, 0x8001
+_NIM_ADD, _NIM_DELETE = 0, 2
+_NIF_MESSAGE, _NIF_ICON, _NIF_TIP = 1, 2, 4
+_MF_GRAYED, _TPM_RIGHTBUTTON, _TPM_RETURNCMD = 0x1, 0x2, 0x100
+_IDI_APPLICATION = 32512  # 윈도우 기본 아이콘. 그림은 화면 단계에서 정한다.
+_RETRY_MS = 5000
+
+
+class _NOTIFYICONDATAW(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.DWORD), ("hWnd", wintypes.HWND), ("uID", wintypes.UINT),
+                ("uFlags", wintypes.UINT), ("uCallbackMessage", wintypes.UINT),
+                ("hIcon", wintypes.HANDLE), ("szTip", wintypes.WCHAR * 128),
+                ("dwState", wintypes.DWORD), ("dwStateMask", wintypes.DWORD),
+                ("szInfo", wintypes.WCHAR * 256), ("uVersion", wintypes.UINT),
+                ("szInfoTitle", wintypes.WCHAR * 64), ("dwInfoFlags", wintypes.DWORD),
+                ("guidItem", ctypes.c_byte * 16), ("hBalloonIcon", wintypes.HANDLE)]
+
+
+class TrayIcon:
+    """전용 스레드의 숨은 창으로 트레이 아이콘을 띄운다. controls 는 tray.Controls."""
+
+    def __init__(self, controls, on_error=lambda error: None, tooltip="DeskMate"):
+        self.controls = controls
+        self.on_error = on_error
+        self.tooltip = tooltip
+        self.added = False
+        self._hwnd = None
+        self._thread = None
+        self._ready = threading.Event()
+
+    def start(self):
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+        self._ready.wait(5)
+
+    def stop(self):
+        if self._thread is None:
+            return
+        if self._hwnd:
+            self._user32.PostMessageW(self._hwnd, _WM_CLOSE, 0, 0)
+        self._thread.join(5)
+        self._thread = None
+
+    def _loop(self):
+        try:
+            self._create()
+            self._ready.set()
+            message = wintypes.MSG()
+            while self._user32.GetMessageW(ctypes.byref(message), None, 0, 0) > 0:
+                self._user32.TranslateMessage(ctypes.byref(message))
+                self._user32.DispatchMessageW(ctypes.byref(message))
+        except Exception as e:  # 아이콘이 없어도 기록은 계속한다
+            self.on_error(e)
+        finally:
+            self._ready.set()
+
+    def _create(self):
+        # 다른 곳의 형식 선언과 섞이지 않게 따로 읽는다.
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        lresult = wintypes.LPARAM
+        wndproc = ctypes.WINFUNCTYPE(lresult, wintypes.HWND, wintypes.UINT,
+                                     wintypes.WPARAM, wintypes.LPARAM)
+
+        class WNDCLASSW(ctypes.Structure):
+            _fields_ = [("style", wintypes.UINT), ("lpfnWndProc", wndproc),
+                        ("cbClsExtra", ctypes.c_int), ("cbWndExtra", ctypes.c_int),
+                        ("hInstance", wintypes.HINSTANCE), ("hIcon", wintypes.HANDLE),
+                        ("hCursor", wintypes.HANDLE), ("hbrBackground", wintypes.HANDLE),
+                        ("lpszMenuName", wintypes.LPCWSTR), ("lpszClassName", wintypes.LPCWSTR)]
+
+        hwnd, uint, handle = wintypes.HWND, wintypes.UINT, wintypes.HANDLE
+        wparam, lparam, text = wintypes.WPARAM, wintypes.LPARAM, wintypes.LPCWSTR
+        msg = ctypes.POINTER(wintypes.MSG)
+        signatures = {
+            "RegisterClassW": ([ctypes.POINTER(WNDCLASSW)], wintypes.ATOM),
+            "UnregisterClassW": ([text, wintypes.HINSTANCE], wintypes.BOOL),
+            "CreateWindowExW": ([wintypes.DWORD, text, text, wintypes.DWORD] + [ctypes.c_int] * 4
+                                + [hwnd, handle, wintypes.HINSTANCE, ctypes.c_void_p], hwnd),
+            "DestroyWindow": ([hwnd], wintypes.BOOL),
+            "DefWindowProcW": ([hwnd, uint, wparam, lparam], lresult),
+            "GetMessageW": ([msg, hwnd, uint, uint], ctypes.c_int),
+            "TranslateMessage": ([msg], wintypes.BOOL),
+            "DispatchMessageW": ([msg], lresult),
+            "PostMessageW": ([hwnd, uint, wparam, lparam], wintypes.BOOL),
+            "PostQuitMessage": ([ctypes.c_int], None),
+            "RegisterWindowMessageW": ([text], uint),
+            "SetTimer": ([hwnd, wparam, uint, ctypes.c_void_p], wparam),
+            "KillTimer": ([hwnd, wparam], wintypes.BOOL),
+            "LoadIconW": ([wintypes.HINSTANCE, ctypes.c_void_p], handle),
+            "CreatePopupMenu": ([], handle),
+            "AppendMenuW": ([handle, uint, wparam, text], wintypes.BOOL),
+            "TrackPopupMenu": ([handle, uint, ctypes.c_int, ctypes.c_int, ctypes.c_int, hwnd,
+                                ctypes.c_void_p], ctypes.c_int),
+            "DestroyMenu": ([handle], wintypes.BOOL),
+            "GetCursorPos": ([ctypes.POINTER(wintypes.POINT)], wintypes.BOOL),
+            "SetForegroundWindow": ([hwnd], wintypes.BOOL),
+        }
+        for name, (argtypes, restype) in signatures.items():
+            function = getattr(user32, name)
+            function.argtypes, function.restype = argtypes, restype
+        shell32.Shell_NotifyIconW.argtypes = [wintypes.DWORD, ctypes.POINTER(_NOTIFYICONDATAW)]
+        shell32.Shell_NotifyIconW.restype = wintypes.BOOL
+        kernel32.GetModuleHandleW.argtypes = [text]
+        kernel32.GetModuleHandleW.restype = wintypes.HMODULE
+        self._user32, self._shell32 = user32, shell32
+
+        # 탐색기가 다시 시작되면 아이콘을 다시 등록해야 한다.
+        self._taskbar_created = user32.RegisterWindowMessageW("TaskbarCreated")
+        instance = kernel32.GetModuleHandleW(None)
+        self._wndproc = wndproc(self._on_message)  # 창이 사는 동안 참조를 유지한다
+        name = f"DeskMateTray{id(self)}"
+        window_class = WNDCLASSW(lpfnWndProc=self._wndproc, hInstance=instance,
+                                 lpszClassName=name)
+        if not user32.RegisterClassW(ctypes.byref(window_class)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        self._class = name, instance
+        # 보이지 않는 최상위 창. 메시지 전용 창은 TaskbarCreated 를 받지 못한다.
+        self._hwnd = user32.CreateWindowExW(0, name, None, 0, 0, 0, 0, 0,
+                                            None, None, instance, None)
+        if not self._hwnd:
+            raise ctypes.WinError(ctypes.get_last_error())
+        self._data = _NOTIFYICONDATAW(
+            cbSize=ctypes.sizeof(_NOTIFYICONDATAW), hWnd=self._hwnd, uID=1,
+            uFlags=_NIF_MESSAGE | _NIF_ICON | _NIF_TIP, uCallbackMessage=_WM_TRAY,
+            hIcon=user32.LoadIconW(None, _IDI_APPLICATION), szTip=self.tooltip)
+        self._add()
+
+    def _add(self):
+        self.added = bool(self._shell32.Shell_NotifyIconW(_NIM_ADD, ctypes.byref(self._data)))
+        if self.added:
+            self._user32.KillTimer(self._hwnd, 1)
+        else:  # 로그온 직후처럼 작업 표시줄이 아직 없으면 다시 시도한다
+            self._user32.SetTimer(self._hwnd, 1, _RETRY_MS, None)
+
+    def _on_message(self, hwnd, message, wparam, lparam):
+        try:
+            if message == _WM_TRAY:
+                if lparam == _WM_LBUTTONUP:
+                    self.controls.run(tray.OPEN)
+                elif lparam == _WM_RBUTTONUP:
+                    self._show_menu()
+                return 0
+            if message == self._taskbar_created or (message == _WM_TIMER and not self.added):
+                self._add()
+                return 0
+            if message == _WM_DESTROY:
+                self._shell32.Shell_NotifyIconW(_NIM_DELETE, ctypes.byref(self._data))
+                self.added = False
+                self._user32.PostQuitMessage(0)
+                return 0
+        except Exception as e:  # 콜백 밖으로 예외를 내보내지 않는다
+            self.on_error(e)
+        return self._user32.DefWindowProcW(hwnd, message, wparam, lparam)
+
+    def _show_menu(self):
+        user32 = self._user32
+        menu = user32.CreatePopupMenu()
+        try:
+            for command, label, enabled in self.controls.menu():
+                user32.AppendMenuW(menu, 0 if enabled else _MF_GRAYED, command, label)
+            point = wintypes.POINT()
+            user32.GetCursorPos(ctypes.byref(point))
+            user32.SetForegroundWindow(self._hwnd)  # 바깥을 누르면 메뉴가 닫히게
+            command = user32.TrackPopupMenu(menu, _TPM_RETURNCMD | _TPM_RIGHTBUTTON,
+                                            point.x, point.y, 0, self._hwnd, None)
+            user32.PostMessageW(self._hwnd, _WM_NULL, 0, 0)
+        finally:
+            user32.DestroyMenu(menu)
+        if command:
+            self.controls.run(command)

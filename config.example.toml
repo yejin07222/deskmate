@@ -19,6 +19,8 @@ study_extensions = [".pdf", ".ppt", ".pptx", ".doc", ".docx", ".hwp", ".hwpx", "
 
 hotkey_pause = "ctrl+alt+shift+p"
 hotkey_hand_study = "ctrl+alt+shift+h"
+# 할 일 페이지를 여는 단축키. "" 이면 등록하지 않습니다.
+hotkey_open = "ctrl+alt+shift+o"
 
 # 프로젝트 루트 기준
 data_dir = "data"

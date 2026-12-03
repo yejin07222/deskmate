@@ -35,6 +35,7 @@ class Config:
         ".pdf", ".ppt", ".pptx", ".doc", ".docx", ".hwp", ".hwpx", ".ipynb")
     hotkey_pause: str = "ctrl+alt+shift+p"
     hotkey_hand_study: str = "ctrl+alt+shift+h"
+    hotkey_open: str = "ctrl+alt+shift+o"  # 할 일 페이지 열기. "" 이면 등록하지 않는다
     data_dir: Path = PROJECT_ROOT / "data"
     lms_url: str = ""
     web_port: int = 8765
