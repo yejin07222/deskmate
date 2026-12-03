@@ -176,3 +176,71 @@ def test_failure_keeps_rule_decision(make, settings):
     case.todo()
     case.check()
     assert case.alerts.sent == [NEXT_DEFAULT]
+
+
+# 검토를 기다리는 사이에 "보내지 않는 때"가 되면 보내지 않는다.
+CHANGES = ("paused", "task", "study", "hand_study", "away", "excluded", "class", "quiet",
+           "limit")
+
+
+def _during_review(make, store, clock, data_dir, due, change):
+    """LLM 이 답하기까지 60초가 걸리고, 그사이에 change 가 생긴다."""
+    from deskmate import control
+    from deskmate.store import to_text
+
+    settings = {"alerts_per_hour_normal": 1} if change == "limit" else {}
+    if change == "class":
+        settings["class_times"] = ("수 10:01-12:00",)
+    case = make(**settings)
+
+    def answer(text, schema):
+        clock.advance(60)
+        category = change if change in ("task", "study", "away") else "rest"
+        presence = {"away": "away", "excluded": "excluded"}.get(change, "active")
+        seed_activity(store, clock.now(), 1, presence=presence,
+                      category=None if change == "excluded" else category)
+        if change == "paused":
+            control.set_paused(store, True, clock.now())
+        elif change == "hand_study":
+            control.set_hand_study(store, True)
+        elif change == "quiet":
+            store.set_state("quiet_until", to_text(clock.now().replace(hour=23)))
+        elif change == "limit":
+            seed_suggestion(data_dir, 90, clock.now(), kind="routine", target="routine:9",
+                            reaction="accept")
+        if "send" in schema["properties"]:
+            return verdict()
+        return {"message": "{todo} 마감 전에 볼까요?"}
+
+    case.sdk.answer = answer
+    case.todo(due)
+    case.check()
+    assert len(case.sdk.requests) == 1
+    return case
+
+
+@pytest.mark.parametrize("due", [FAR, SOON])
+@pytest.mark.parametrize("change", CHANGES)
+def test_rechecked_before_sending(make, store, clock, data_dir, due, change):
+    case = _during_review(make, store, clock, data_dir, due, change)
+
+    assert case.alerts.sent == []
+    assert [r for r in case.store.suggestions() if r["kind"] in ("next", "risk")] == []
+    action, reason = rows(data_dir, "decisions", "action, reason")[-1]
+    assert action == "none" and reason
+
+
+@pytest.mark.parametrize("due", [FAR, SOON])
+def test_sent_when_nothing_changed(make, store, clock, data_dir, due):
+    case = _during_review(make, store, clock, data_dir, due, None)
+    assert len(case.alerts.sent) == 1
+
+
+def test_not_sent_after_review_not_counted_as_sent(make, store, clock, data_dir):
+    """LLM 결정은 남기되, 보내지 않았으므로 "보낸 것"의 결과에 세지 않는다."""
+    from deskmate.intervention_metrics import review_outcomes
+
+    _during_review(make, store, clock, data_dir, FAR, "task")
+    assert rows(data_dir, "reviews", "llm_send, suggestion_id") == [(1, None)]
+    got = review_outcomes(store)
+    assert (got["sent"], got["blocked"]) == (0, 0)
