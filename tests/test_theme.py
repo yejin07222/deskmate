@@ -68,7 +68,7 @@ def test_every_page(app, route):
     ("mint", ("#fcfdfc", "#302c29", "#7a828b", "#8fb8aa", "#12302a")),
     ("ash", ("#efefec", None, "#6b6b68", "#8f9e98", None)),
     ("lime", ("#232323", "#e4e4e2", "#0d0d0d", "#a9b27c", "#1c1c1b")),
-    ("cream", ("#fffaf3", None, "#8a7563", "#e0894a", "#ffffff")),
+    ("cream", ("#fffaf3", None, "#8a7563", "#b06026", "#ffffff")),
 ])
 def test_colors(name, colors):
     """C-3"""
@@ -93,6 +93,15 @@ def test_urgent_readable(name, behind):
 
     values = page.THEMES[name][1]
     low, high = sorted((luminance(values["urgent"]), luminance(values[behind])))
+    assert (high + 0.05) / (low + 0.05) >= 4.5
+
+
+def test_cream_button_readable():
+    """C-4"""
+    from deskmate import page
+
+    values = page.THEMES["cream"][1]
+    low, high = sorted((luminance(values["button"]), luminance(values["button_text"])))
     assert (high + 0.05) / (low + 0.05) >= 4.5
 
 
