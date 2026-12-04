@@ -20,8 +20,9 @@ PAGE_TITLE = "DeskMate"
 # 과목 이름에서 화면에만 떼는 것: 앞의 "학기코드 (캠퍼스)", "(영강)", 영어 이름 괄호, "-00분반"
 _TERM = re.compile(r"^\s*\d{3}[A-Z]\s*(\([^)]*\))?")
 _SECTION = re.compile(r"\s*-\s*\d+\s*분반\s*$")
-_ENGLISH = re.compile(r"\s*\((?![IVX]+\))(?=[^()]*[A-Za-z])"
-                      r"(?:[\x20-\x27\x2a-\x7e]|\([\x20-\x27\x2a-\x7e]*\))*\)")
+# 괄호(전각 포함, 한 겹 안쪽까지) 하나. 안을 보고 뗄지는 _drop_english 가 정한다.
+_PAREN = re.compile(r"\s*[(（]((?:[^()（）]|[(（][^()（）]*[)）])*)[)）]")
+_HANGUL = re.compile(r"[ᄀ-ᇿ㄰-㆏가-힣一-鿿]")
 MAX_BODY = 4096
 QUICK_TITLE = "그냥 공부"
 _BUTTONS = (("start", "지금 시작"), ("later", "30분 뒤에"), ("rest", "지금은 쉴래"),
@@ -43,10 +44,18 @@ _FONT_LICENSE = PROJECT_ROOT / "assets" / "fonts" / "LICENSE.txt"
 _FAVICON = PROJECT_ROOT / "assets" / "icons" / "tray_rec.ico"
 
 
+def _drop_english(match) -> str:
+    """한글 없이 영문자가 있는 괄호는 뗀다. 로마 숫자만 든 것은 남긴다."""
+    inside = match[1]
+    english = (re.search("[A-Za-z]", inside) and not _HANGUL.search(inside)
+               and not re.fullmatch("[IVX]+", inside.strip()))
+    return "" if english else match[0]
+
+
 def short_course(name: str) -> str:
     """화면에 보일 짧은 과목 이름. 다 떼어 남는 게 없으면 그대로."""
     short = _SECTION.sub("", _TERM.sub("", name)).replace("(영강)", "")
-    return _ENGLISH.sub("", short).strip() or name
+    return _PAREN.sub(_drop_english, short).strip() or name
 
 
 class App:
