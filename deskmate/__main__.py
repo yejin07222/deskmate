@@ -162,6 +162,23 @@ def _open_page(cfg, log):
         log("open_page_error", type(e).__name__)
 
 
+def _open_window(url, title, log):
+    """캘린더·스크린타임 창. 서버가 그 창의 요청을 받아야 하므로 다른 스레드에서 연다."""
+    def run():
+        try:
+            import comtypes
+
+            from . import winapi
+
+            comtypes.CoInitialize()
+            appwindow.show(url, title, focus=winapi.focus_window, fallback=launcher.os_open,
+                           resize=winapi.resize_window)
+        except OSError as e:
+            log("open_page_error", type(e).__name__)
+
+    threading.Thread(target=run, daemon=True).start()
+
+
 def _page_url(cfg) -> str:
     return f"http://127.0.0.1:{cfg.web_port}/"
 
@@ -177,7 +194,8 @@ def _start_web(cfg, store, clock, log, reader, llm_on=None):
     app = web.App(store, cfg, clock, launcher.os_open,
                   lambda: winapi.list_windows(web.PAGE_TITLE),
                   resolve=lambda: history.resolve(store, cfg, clock.now()),
-                  playing=reader.sessions, llm_on=llm_on)
+                  playing=reader.sessions, llm_on=llm_on,
+                  open_window=lambda url, title: _open_window(url, title, log))
     try:
         server = web.make_server(app, cfg.web_port)
     except (OSError, OverflowError) as e:

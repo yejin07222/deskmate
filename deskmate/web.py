@@ -10,12 +10,13 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from . import (__version__, coach, control, decide, env_remove, environment, goal, history, judge, labels,
-               launcher, page, resume, routine, session, todos, totals)
+               launcher, page, resume, routine, session, todos, totals, views)
 from .config import CONFIG_PATH, PROJECT_ROOT, WEEKDAYS
 from .models import OWN
 from .privacy import has_excluded_word
 from .store import from_text, to_text
 
+_WINDOWS = {"calendar": "캘린더", "screentime": "스크린타임"}
 PAGE_TITLE = "DeskMate"
 # 과목 이름에서 화면에만 떼는 것: 앞의 "학기코드 (캠퍼스)", "(영강)", 영어 이름 괄호, "-00분반"
 _TERM = re.compile(r"^\s*\d{3}[A-Z]\s*(\([^)]*\))?")
@@ -60,7 +61,8 @@ def short_course(name: str) -> str:
 
 class App:
     def __init__(self, store, cfg, clock, opener, list_windows, resolve=None, playing=None,
-                 llm_on=None, config_path=CONFIG_PATH):
+                 llm_on=None, config_path=CONFIG_PATH, open_window=None):
+        self.open_window = open_window  # (주소, 창 제목). 바로 돌아와야 한다
         self.llm_on = llm_on  # 로컬 AI 를 쓸 수 있는지. 모르면 None
         self.config_path = config_path  # 열기만 하고 읽지 않는다
         self.resolve = resolve  # 열기 전에 주소를 찾는다
@@ -82,7 +84,13 @@ class App:
         pages = {"/": self._page, "/decisions": self._decisions, "/label": self._label_page,
                  "/settings": self._settings, "/wipe": self._wipe_page,
                  "/help/hotkeys": self._help_hotkeys, "/help/records": self._help_records,
-                 "/help/about": self._help_about}
+                 "/help/about": self._help_about, "/calendar": self._calendar,
+                 "/screentime": self._screentime,
+                 "/screentime/week": lambda: self._screentime(week=True)}
+        if method == "GET" and path.startswith("/calendar/"):
+            month = views.parse_month(path.removeprefix("/calendar/"))
+            if month:
+                return self._reply(200, self._calendar(*month))
         if method == "GET" and path in pages:
             return self._reply(200, pages[path]())
         if method == "GET" and path == "/state":
@@ -99,7 +107,8 @@ class App:
                  "/done": self._done, "/undo": self._done, "/pause": self._pause,
                  "/config": self._config, "/wipe": self._wipe,
                  "/env/remove": self._env_remove, "/env/restore": self._env_restore,
-                 "/fold": self._fold, "/rename": self._rename, "/delete": self._delete, "/goal": self._set_goal, "/theme": self._set_theme, "/routine/start": self._routine_start}
+                 "/fold": self._fold, "/rename": self._rename, "/delete": self._delete, "/goal": self._set_goal, "/theme": self._set_theme, "/routine/start": self._routine_start,
+                 "/window": self._window}
         if method != "POST" or path not in posts:
             return self._reply(404, "없음")
 
@@ -120,6 +129,11 @@ class App:
         back = "/label" if path.startswith("/label") else "/"
         if path in ("/pause", "/config", "/theme") or fields.get("back") == "settings":
             back = "/settings"
+        where = fields.get("back", "")
+        if where.startswith("calendar/") and views.parse_month(where.removeprefix("calendar/")):
+            back = f"/{where}"
+        if path == "/window" and self.open_window is None:  # 창을 못 열면 그 자리에서 보여준다
+            back = f"/{fields.get('page')}"
         return refused or (303, {**_HEADERS, "Location": back}, b"")
 
     def _open(self, path, fields, now):
@@ -248,13 +262,38 @@ class App:
             text = self._document(f'<p>{html.escape(text)}</p><a href="/">새로고침</a>')
         return status, dict(_HEADERS), text.encode("utf-8")
 
-    def _document(self, body, state=""):
+    def _calendar(self, year=None, month=None):
+        now = self.clock.now()
+        year, month = (year, month) if year else (now.year, now.month)
+
+        def start_form(key, name):
+            return self._form("/start", name, style="link", key=key,
+                              back=f"calendar/{year:04d}-{month:02d}")
+
+        return self._document(views.month_page(self.store, self.cfg, now, year, month, start_form),
+                              window="calendar")
+
+    def _screentime(self, week=False):
+        return self._document(views.screen_page(self.store, self.cfg, self.clock.now(), week),
+                              window="screentime")
+
+    def _window(self, path, fields, now):
+        name = fields.get("page", "")
+        if name not in _WINDOWS:
+            return self._reply(400, "없는 창")
+        if self.open_window:
+            self.open_window(f"http://127.0.0.1:{self.cfg.web_port}/{name}",
+                             f"{PAGE_TITLE} {_WINDOWS[name]}")
+
+    def _document(self, body, state="", window=""):
         data = f' data-theme="{self._theme()}"' + (f' data-state="{state}"' if state else "")
+        title = f"{PAGE_TITLE} {_WINDOWS[window]}" if window else PAGE_TITLE
+        gear = "" if window else '<a href="/settings" aria-label="설정">⚙</a>'
         return ('<!doctype html><html lang="ko"><meta charset="utf-8">'
                 '<meta name="viewport" content="width=device-width">'
-                f'<title>{PAGE_TITLE}</title><link rel="icon" href="/favicon.ico">'
+                f'<title>{title}</title><link rel="icon" href="/favicon.ico">'
                 f"<style>{page.STYLE}</style><body{data}>"
-                '<header><h1>DeskMate</h1><a href="/settings" aria-label="설정">⚙</a></header>'
+                f'<header><h1>{title}</h1>{gear}</header>'
                 f"{body}<script>{page.SCRIPT}</script></body></html>")
 
     def _theme(self) -> str:
@@ -610,7 +649,12 @@ class App:
         state = self._state()
         return self._document(
             f"{self._top(items, current, spent)}<ul id=\"todos\">{lines}</ul>"
-            f"{self._add_forms()}<footer>{self._levels()}</footer>", state=state)
+            f"{self._add_forms()}<footer>{self._window_links()}{self._levels()}</footer>", state=state)
+
+    def _window_links(self) -> str:
+        links = " · ".join(self._form("/window", label, style="link", page=name)
+                           for name, label in _WINDOWS.items())
+        return f'<span class="windows">{links}</span>'
 
     def _state(self) -> str:
         """화면을 새로 그려야 하는지 보는 값. 내용은 담지 않는다."""

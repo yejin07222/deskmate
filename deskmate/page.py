@@ -76,12 +76,31 @@ summary{list-style:none}
 label,.actions input,.actions select{display:block;margin:4px 0}
 label input[type=checkbox]{display:inline}
 footer summary{display:inline-block}
-footer{border-top:1px solid var(--line);padding:4px 8px;text-align:right;font-size:13px}
+footer{display:flex;justify-content:space-between;align-items:flex-start;
+border-top:1px solid var(--line);padding:4px 8px;text-align:right;font-size:13px}
+button.link{border:0;background:none;padding:0;color:inherit;font-size:inherit;
+text-decoration:underline}
+nav{display:flex;justify-content:space-between;gap:12px;margin-bottom:6px}
+table.month{width:100%;table-layout:fixed}
+.month th,.month td{border:1px solid var(--line);padding:1px;vertical-align:top;
+overflow:hidden;font-size:11px}
+.month td{height:48px}
+.month form{display:block;margin:0}
+.month button,.entry{display:block;max-width:100%;white-space:nowrap;overflow:hidden;
+text-overflow:ellipsis;text-align:left}
+.month summary{border:0;background:none;padding:0;font-size:11px}
+.today{background:var(--button);color:var(--button_text)}
+.today .entry,.today summary{color:var(--button_text);background:none}
+.bars{list-style:none;margin:0;padding:0}
+.bars li{display:grid;grid-template-columns:1fr auto;margin-bottom:6px}
+.bar{grid-column:1/-1;height:8px;background:var(--button)}
+.bars .bar.rest{background:var(--sub)}
 table{border-collapse:collapse;font-size:13px}
 pre{white-space:pre-wrap;font-size:13px}
 """
+_WIDTHS = "".join(f".w{n}{{width:{n}%}}" for n in range(101))
 STYLE = "".join(f"\nbody[data-theme={name}]{{{_variables(values)}}}"
-                for name, (_, values) in THEMES.items()) + _LAYOUT
+                for name, (_, values) in THEMES.items()) + _LAYOUT + _WIDTHS
 
 
 # 타이머는 서버와 브라우저의 시계 차이를 타지 않게 지난 초에서 이어 센다.

@@ -69,7 +69,7 @@ def visible_windows(windows, cfg, recent=()) -> list[tuple]:
 
 
 # 브라우저 창 제목은 "DeskMate", "DeskMate - Whale", "DeskMate 외 페이지 2개 - … Edge" 꼴이다.
-_OWN_TITLE = re.compile(r"DeskMate(?:(?: 외 | and ).*)?"
+_OWN_TITLE = re.compile(r"DeskMate(?: 캘린더| 스크린타임)?(?:(?: 외 | and ).*)?"
                         r"(?: - (?:Whale|Chrome|Google Chrome|Mozilla Firefox|.*Edge))?")
 _OWN_APPS = {"msedge.exe", "whale.exe", "chrome.exe", "firefox.exe"}
 
