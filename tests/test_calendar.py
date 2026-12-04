@@ -55,8 +55,11 @@ def test_other_months(app, store):
 
 
 def test_entries(app, store, cfg, clock):
+    from dataclasses import replace
+
     from deskmate import todos
 
+    cfg = app.cfg = replace(cfg, exclude_words=("가짜금지어",))
     for name in ("가짜 <가>", "가짜 나", "가짜 다"):
         add(store, name, "2026-12-08T23:59")
     done = add(store, "가짜 끝낸 일", "2026-12-09T23:59")
