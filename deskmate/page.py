@@ -41,14 +41,18 @@ a{color:var(--text)}
 .notice{text-decoration:underline}
 #todos{flex:1;overflow:auto;margin:0;padding:0;list-style:none;min-height:60px}
 .todo{display:flex;gap:6px;align-items:flex-start;padding:6px 8px;border-bottom:1px solid var(--line)}
-.group{padding:3px 8px;font-size:13px;color:var(--sub);border-bottom:1px solid var(--line)}
-.group form{margin:0}
-button.head{border:0;background:none;padding:0;font-size:13px;color:var(--sub)}
+.group{display:flex;padding:3px 8px;font-size:13px;background:var(--title);color:var(--title_text)}
+.group form{margin:0;flex:1}
+button.head{display:flex;width:100%;border:0;background:none;padding:0;font-size:13px;
+color:var(--title_text)}
+.count{margin-left:auto}
 .todo:hover{background:var(--hover)}
 .todo.current{background:var(--panel)}
 .todo.done .title{text-decoration:line-through;color:var(--sub)}
 .info{flex:1;min-width:0;overflow-wrap:anywhere}
 .note,small{display:block}
+.title{display:inline-block;max-width:calc(100% - 4em);vertical-align:bottom;
+white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .urgent{color:var(--urgent)}
 .chips{display:block;font-size:13px}
 .edit>summary{display:block;border:0;background:none;padding:0}

@@ -403,7 +403,7 @@ class App:
 
     def _line(self, todo, current, spent, resuming):
         now = self.clock.now()
-        notes = ["아까 하던 것"] if todo.key == resuming else []
+        notes = []
         urgent = ""
         if todo.due:
             days = (todo.due.date() - now.date()).days
@@ -413,8 +413,6 @@ class App:
             notes.append(f"<span{urgent}>{left}</span>")
         if todo.course:
             notes.append(html.escape(short_course(todo.course)))
-        if todo.key.startswith("my:") and todo.kind != todos.TEMP:
-            notes.append("직접 추가")
         marker = "▶ " if todo.key == current else ""
         tag = " [임시]" if todo.kind == todos.TEMP else ""
         week_total = ""
@@ -556,11 +554,14 @@ class App:
 
         parts = []
         for name, title in _GROUPS:
-            label = f"{title} ({len(lines[name])})"
-            folded = name != "today" and self.store.get_setting(f"fold_{name}") == "1"
+            folded = self._folded(name)
+            mark = "" if name == "today" else "▸ " if folded else "▾ "
+            label = f'<span>{mark}{title}</span> <span class="count">({len(lines[name])})</span>'
             if name != "today":
-                label = self._form("/fold", f"{'▸' if folded else '▾'} {label}",
-                                   style="head", group=name)
+                label = (f'<form method="post" action="/fold">'
+                         f'<input type="hidden" name="token" value="{self.token}">'
+                         f'<input type="hidden" name="group" value="{name}">'
+                         f'<button class="head">{label}</button></form>')
             parts.append(f'<li class="group" data-group="{name}">{label}</li>')
             if not folded:
                 parts += lines[name]
@@ -570,8 +571,14 @@ class App:
         name = fields.get("group", "")
         if name not in ("week", "long"):
             return self._reply(400, "접을 수 없는 칸")
-        key = f"fold_{name}"
-        self.store.set_setting(key, "" if self.store.get_setting(key) == "1" else "1")
+        self.store.set_setting(f"fold_{name}", "0" if self._folded(name) else "1")
+
+    def _folded(self, name) -> bool:
+        """"길게 하는 일"은 처음에 접혀 있다."""
+        if name == "today":
+            return False
+        value = self.store.get_setting(f"fold_{name}")
+        return value == "1" or (name == "long" and value != "0")
 
     def _routine_start(self, path, fields, now):
         number = _number(fields.get("id"))
