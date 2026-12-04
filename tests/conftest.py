@@ -116,6 +116,7 @@ def store(data_dir):
     from deskmate.store import Store
 
     s = Store.open(data_dir)
+    s.set_setting("fold_long", "0")  # "길게 하는 일"은 처음에 접혀 있다. 다른 테스트는 펼쳐 본다.
     yield s
     s.close()
 

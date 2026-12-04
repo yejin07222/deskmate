@@ -141,7 +141,7 @@ def test_rows_order_and_notes(app, store, clock):
     assert titles(text) == ["가짜 임박", "가짜 먼 일", "가짜 마감 없음"]
     assert "D-6" in row(text, "가짜 먼 일") and "urgent" not in row(text, "가짜 먼 일")
     assert "urgent" in row(text, "가짜 임박") and "D-day" in row(text, "가짜 임박")
-    assert "직접 추가" in row(text, "가짜 마감 없음")
+    assert "직접 추가" not in row(text, "가짜 마감 없음")
     assert "아직 배운 창 없음" in row(text, "가짜 마감 없음")
 
 
@@ -155,7 +155,7 @@ def test_resume_row_first(app, store, clock):
     text = page(app)
     assert titles(text)[0] == "가짜 이어할 일"
     first = row(text, "가짜 이어할 일")
-    assert "아까 하던 것" in first and ">이어하기</button>" in first
+    assert "아까 하던 것" not in first and ">이어하기</button>" in first
     assert 'action="/resume"' in first and 'action="/start"' not in first
 
 

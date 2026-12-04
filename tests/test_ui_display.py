@@ -65,7 +65,7 @@ def test_row_note(app, store):
 
     todos.add(store, "가짜 일", due="2026-12-08T23:59", course=LONG)
     text = page(app)
-    assert note(text) == "D-6 · 가짜과목개론 · 직접 추가"
+    assert note(text) == "D-6 · 가짜과목개론"
     assert "999R" not in re.sub(r'value="[^"]*"', "", text)
     assert ">가짜과목개론</option>" in text and f'value="{LONG}"' in text
 
