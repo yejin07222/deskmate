@@ -117,7 +117,9 @@ def label(store, kind, value) -> str:
 
 
 def allowed(store, cfg, row) -> bool:
-    """제외 단어에 걸리지 않는지."""
+    """제외 단어에 걸리지 않고, 삭제한 할 일이 아닌지."""
+    if row["kind"] == "todo" and row["value"] in store.hidden_todos():
+        return False
     return not any(has_excluded_word(text, cfg.exclude_words)
                    for text in (row["value"], label(store, row["kind"], row["value"])))
 

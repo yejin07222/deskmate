@@ -32,6 +32,7 @@ class Todo:
     done: bool
     submitted: bool = False
     online: bool = True
+    original: str | None = None  # 이름을 바꾼 LMS 과제의 원래 이름 (분류에 함께 쓴다)
 
 
 def _due_text(text):
@@ -88,6 +89,24 @@ def delete(store, key):
     store.delete_task(_find_mine(store, key))
 
 
+def rename(store, key, title):
+    """LMS 과제는 바꾼 이름을 따로 남긴다."""
+    source, _ = _find(store, key)
+    if source == "my":
+        edit(store, key, title=title)
+    else:
+        store.set_todo_name(key, _title(title))
+
+
+def remove(store, key):
+    """화면의 삭제. 지난 기록은 남긴다. 지운 key 는 숨김으로 기억한다(동기화, 반복 일)."""
+    source, _ = _find(store, key)
+    if source == "my":
+        delete(store, key)
+    store.hide_todo(key)
+    store.set_goal(key, None)
+
+
 def set_done(store, key, done, now):
     _find(store, key)
     store.set_done_mark(key, done, to_text(now))
@@ -119,12 +138,16 @@ def list_todos(store, include_done=False, now=None) -> list[Todo]:
     """
     now = now or datetime.now(KST)
     marks = store.done_marks()
+    names, hidden = store.todo_names(), store.hidden_todos()
     items = []
     for row in store.visible_assignments():
         key = f"lms:{row['id']}"
+        if key in hidden:
+            continue
         items.append(Todo(
-            key, row["name"], parse_due(row["due_at"]), row["course"], "task",
-            _lms_done(row, marks.get(key)), bool(row["submitted"]), bool(row["online"])))
+            key, names.get(key, row["name"]), parse_due(row["due_at"]), row["course"], "task",
+            _lms_done(row, marks.get(key)), bool(row["submitted"]), bool(row["online"]),
+            row["name"] if key in names else None))
     for row in store.tasks():
         key = f"my:{row['id']}"
         done = marks[key][0] if key in marks else False

@@ -50,14 +50,13 @@ button.head{border:0;background:none;padding:0;font-size:13px;color:var(--sub)}
 .info{flex:1;min-width:0;overflow-wrap:anywhere}
 .note,small{display:block}
 .urgent{color:var(--urgent)}
-.chips{display:none}
-.todo:hover .chips,.todo:focus-within .chips,.chips.open{display:block}
-.goaledit{display:none;font-size:13px}
-.todo:hover .goaledit,.todo:focus-within .goaledit{display:block}
-.goaledit summary{display:inline-block;font-size:13px}
-.goaledit input{width:6em}
-.chip.gone{opacity:.6}
-button.x{border:0;background:none;font-size:13px;padding:0 2px}
+.chips{display:block;font-size:13px}
+.edit>summary{display:block;border:0;background:none;padding:0}
+.panel{padding:4px 0}
+.panel form{display:block}
+.panel .chip form{display:inline}
+.close{display:inline-block;border:2px solid var(--border);padding:2px 8px;margin:2px;
+text-decoration:none}
 .chip{display:inline-block;border:1px solid var(--line);padding:0 4px;margin:2px 2px 0 0;
 background:var(--bg)}
 form{display:inline-block;margin:2px}

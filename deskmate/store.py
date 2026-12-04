@@ -37,6 +37,8 @@ CREATE TABLE IF NOT EXISTS launch_items(
 CREATE TABLE IF NOT EXISTS env_removed(
     todo_key TEXT NOT NULL, kind TEXT NOT NULL, item TEXT NOT NULL, how TEXT NOT NULL,
     removed_ts TEXT NOT NULL, restored_ts TEXT);
+CREATE TABLE IF NOT EXISTS todo_names(key TEXT PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS todo_hidden(key TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS todo_goals(key TEXT PRIMARY KEY, minutes INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS resume_offers(
     break_start TEXT NOT NULL, todo_key TEXT NOT NULL, asked_ts TEXT NOT NULL, accepted_ts TEXT);
@@ -106,7 +108,7 @@ TABLES = ("records", "audio", "events", "state", "idle_questions", "activity", "
 # 앞뒤나 LLM 으로 정한 틱은 작업 환경(20)에 쓰지 않는다.
 _NOT_GUESSED = ("ts NOT IN (SELECT ts FROM judgments WHERE source IN ('llm', 'neighbor'))")
 # 할 일과 LMS 내용. 기본 wipe 는 남기고 wipe --all 만 지운다.
-TODO_TABLES = ("courses", "assignments", "announcements", "tasks", "todo_done", "todo_goals", "lms_state",
+TODO_TABLES = ("courses", "assignments", "announcements", "tasks", "todo_done", "todo_goals", "todo_names", "todo_hidden", "lms_state",
                "settings")
 
 
@@ -570,6 +572,21 @@ class Store:
             for column, value in changes.items():
                 self._db.execute(f"UPDATE routines SET {column} = ? WHERE id = ?",
                                  (value, number))
+
+    def todo_names(self) -> dict[str, str]:
+        """LMS 과제의 바꾼 이름. 동기화가 건드리지 않는 곳에 둔다."""
+        return {r["key"]: r["name"] for r in self._rows("SELECT * FROM todo_names")}
+
+    def set_todo_name(self, key, name):
+        with self._lock, self._db:
+            self._db.execute("INSERT OR REPLACE INTO todo_names VALUES (?, ?)", (key, name))
+
+    def hidden_todos(self) -> set[str]:
+        return {r["key"] for r in self._rows("SELECT key FROM todo_hidden")}
+
+    def hide_todo(self, key):
+        with self._lock, self._db:
+            self._db.execute("INSERT OR IGNORE INTO todo_hidden VALUES (?)", (key,))
 
     def goals(self) -> dict[str, int]:
         """{할 일 key: 목표 분}"""

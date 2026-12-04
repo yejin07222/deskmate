@@ -63,6 +63,7 @@ class App:
         self.list_windows = list_windows
         self.token = secrets.token_urlsafe(32)
         self._notice = ""  # 다음 화면에 한 번만 보일 문구
+        self._editing = ""  # 다음 화면에서 편집 칸을 열어 둘 할 일 key
 
     def handle(self, method, path, headers, body) -> tuple[int, dict, bytes]:
         port = self.cfg.web_port
@@ -89,7 +90,7 @@ class App:
                  "/done": self._done, "/undo": self._done, "/pause": self._pause,
                  "/config": self._config, "/wipe": self._wipe,
                  "/env/remove": self._env_remove, "/env/restore": self._env_restore,
-                 "/fold": self._fold, "/goal": self._set_goal, "/theme": self._set_theme, "/routine/start": self._routine_start}
+                 "/fold": self._fold, "/rename": self._rename, "/delete": self._delete, "/goal": self._set_goal, "/theme": self._set_theme, "/routine/start": self._routine_start}
         if method != "POST" or path not in posts:
             return self._reply(404, "없음")
 
@@ -102,6 +103,8 @@ class App:
         fields = {name: values[0] for name, values in form.items()}
         try:
             refused = posts[path](path, fields, self.clock.now())
+            if not refused and path in ("/rename", "/goal", "/env/remove", "/env/restore"):
+                self._editing = fields.get("key", "")
         except Exception as e:  # 문구에는 경로나 제목이 섞일 수 있어 종류만 남긴다
             self.store.add_event(self.clock.now(), "web_error", type(e).__name__)
             return self._reply(500, f"처리하지 못했어요 (오류: {type(e).__name__})")
@@ -323,8 +326,7 @@ class App:
                                   values={"key": key, "kind": kind, "item": value})
                 chips.append(f'<span class="chip gone">{html.escape(name)} {undo}</span>')
                 empty = ""
-        opened = " open" if gone else ""
-        return f'<span class="chips{opened}">{"".join(chips) or empty}</span>'
+        return f'<span class="chips">{"".join(chips) or empty}</span>'
 
     def _recommended(self, todo, spent) -> tuple[int | None, int]:
         """(오늘 추천 초 | None, 오늘 한 초)."""
@@ -348,13 +350,46 @@ class App:
             return ""
         return f'<span class="note">{text}</span>'
 
-    def _goal_form(self, todo) -> str:
-        minutes = self.store.goals().get(todo.key)
-        value = "" if minutes is None else f"{minutes / 60:g}"
-        field = (f'<input type="number" name="goal" min="0" step="any" value="{value}" '
-                 'aria-label="목표 시간">')
-        return ('<div class="goaledit"><details><summary>목표</summary>'
-                f'{self._form("/goal", "저장", field, key=todo.key)}</details></div>')
+    def _edit_panel(self, todo) -> str:
+        """제목을 누르면 열리는 편집 칸."""
+        name = (f'<input name="title" value="{html.escape(todo.title)}" required '
+                'maxlength="200" aria-label="이름">')
+        parts = [self._form("/rename", "이름 바꾸기", name, key=todo.key)]
+        if not todo.done:
+            minutes = self.store.goals().get(todo.key)
+            value = "" if minutes is None else f"{minutes / 60:g}"
+            field = ('<label>목표 시간 <input type="number" name="goal" min="0" step="any" '
+                     f'value="{value}"></label>')
+            parts.append(self._form("/goal", "저장", field, key=todo.key))
+            parts.append(f'<p class="sub">시작하면 열리는 창</p>{self._chips(todo.key)}')
+        parts.append(self._form("/delete", "삭제", style="danger", key=todo.key))
+        parts.append('<a class="close" href="/">닫기</a>')
+        return f'<div class="panel">{"".join(parts)}</div>'
+
+    def _rename(self, path, fields, now):
+        key = fields.get("key", "")
+        if not any(t.key == key for t in sum(self._listed(), [])):
+            return self._reply(404, "목록에 없는 할 일이에요.")
+        try:
+            todos.rename(self.store, key, fields.get("title", ""))
+        except todos.TodoError:
+            return self._reply(400, "이름이 비어 있어요")
+
+    def _delete(self, path, fields, now):
+        key = fields.get("key", "")
+        todo = next((t for t in sum(self._listed(), []) if t.key == key), None)
+        if todo is None:
+            return self._reply(404, "목록에 없는 할 일이에요.")
+        if fields.get("confirm") != "1":
+            return self._reply(200, self._sub_page("삭제할까요?", (
+                f"<p>{html.escape(todo.title)}</p><p>목록에서 없앱니다. 지난 작업 시간과 분류 "
+                "기록은 남아요.</p>"
+                + self._form("/delete", "삭제", style="danger", key=key, confirm="1")), back="/"))
+        with self.store.locked():
+            if session.current(self.store) == key:
+                session.stop(self.store, now, self.cfg.interval_sec)
+                control.set_hand_study(self.store, False)
+            todos.remove(self.store, key)
 
     def _set_goal(self, path, fields, now):
         key = fields.get("key", "")
@@ -390,18 +425,21 @@ class App:
         recommended, today_sec = self._recommended(todo, spent)
         met = recommended is not None and today_sec >= recommended and not todo.done
         week_total = self._goal_note(todo, spent) + week_total
-        button = chips = ""
+        button = ""
         if not todo.done:
             path, label = (("/resume", "이어하기") if todo.key == resuming
                            else ("/start", "시작"))
             button = self._form(path, label, style="go", key=todo.key)
-            chips = self._chips(todo.key) + self._goal_form(todo)
         classes = "todo" + (" current" if todo.key == current else "") + (
             " done" if todo.done else "") + (" met" if met else "")
-        return (f'<li class="{classes}">{self._check(todo)}<div class="info" tabindex="0">'
-                f'{marker}<span class="title">{html.escape(todo.title)}</span>{tag}'
-                f'<span class="note">{" · ".join(notes)}</span>{week_total}{chips}</div>'
-                f"{button}</li>")
+        opened = ""
+        if todo.key == self._editing:
+            opened, self._editing = " open", ""
+        return (f'<li class="{classes}">{self._check(todo)}<div class="info">'
+                f'<details class="edit"{opened}><summary>{marker}'
+                f'<span class="title">{html.escape(todo.title)}</span>{tag}'
+                f'<span class="note">{" · ".join(notes)}</span>{week_total}</summary>'
+                f"{self._edit_panel(todo)}</details></div>{button}</li>")
 
     def _status_text(self) -> str:
         now = self.clock.now()

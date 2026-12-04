@@ -30,8 +30,10 @@ def named_todos(text, todos) -> list:
     haystack = normalize(text)
     found = []
     for todo in todos:
-        name, course = normalize(todo.title), normalize(todo.course)
-        if not name or name not in haystack:
+        course = normalize(todo.course)
+        names = (normalize(todo.title), normalize(todo.original))
+        name = next((n for n in names if n and n in haystack), "")
+        if not name:
             continue
         if (len(name) < 4 or _COMMON.fullmatch(name)) and not (course and course in haystack):
             continue
