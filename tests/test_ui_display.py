@@ -39,7 +39,7 @@ def row(text):
 
 
 def note(text):
-    return re.sub(r"<[^>]+>", "", re.search(r'<span class="note">(.*?)</span>(?=<small|<span '
+    return re.sub(r"<[^>]+>", "", re.search(r'<span class="note">(.*?)</span>(?=<small|</summary>|<span '
                                              r'class="chips)', row(text), re.S)[1])
 
 
