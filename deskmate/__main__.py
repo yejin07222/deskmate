@@ -31,6 +31,7 @@ def _run(cfg) -> int:
         return ALREADY_RUNNING_EXIT_CODE
 
     store = Store.open(cfg.data_dir)
+    control.clear_user_stopped(store)
     clock = SystemClock()
     last_logged = {}
 
@@ -226,6 +227,30 @@ def _mcp(cfg, store) -> int:
     return 0
 
 
+def _supervise(revive) -> int:
+    from . import winapi
+
+    if not winapi.acquire_single_instance("Local\\DeskMate-supervisor"):
+        return 0
+    log = lambda line: None
+    try:
+        cfg = load_config(CONFIG_PATH)
+    except ConfigError:  # 설정 오류는 기록기가 알린다
+        cfg = None
+    if cfg is not None:
+        store = Store.open(cfg.data_dir)
+        try:
+            if revive and control.user_stopped(store):
+                return 0
+            control.clear_user_stopped(store)
+        finally:
+            store.close()
+        log = supervisor.file_log(cfg.data_dir / "supervisor.log")
+    log("감시 시작 (자동 복구)" if revive else "감시 시작")
+    supervisor.run_supervised([sys.executable, "-m", "deskmate", "run"], log=log)
+    return 0
+
+
 def _status(cfg, store):
     now = SystemClock().now()
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -362,7 +387,8 @@ def _protocol(install):
 def _parser():
     parser = argparse.ArgumentParser(prog="deskmate")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("run", "supervise", "status", "pause", "resume", "stop",
+    commands.add_parser("supervise").add_argument("--revive", action="store_true")
+    for name in ("run", "status", "pause", "resume", "stop",
                  "install-autostart", "uninstall-autostart", "autostart-status", "sync", "mcp",
                  "open"):
         commands.add_parser(name)
@@ -404,11 +430,7 @@ def main(argv=None) -> int:
     args = _parser().parse_args(argv)
 
     if args.command == "supervise":
-        from . import winapi
-
-        if winapi.acquire_single_instance("Local\\DeskMate-supervisor"):
-            supervisor.run_supervised([sys.executable, "-m", "deskmate", "run"])
-        return 0
+        return _supervise(args.revive)
     if args.command == "demo":  # 설정·토큰·data/ 를 읽지 않는다
         from . import demo
 

@@ -22,10 +22,20 @@ def is_hand_study(store) -> bool:
 
 def request_stop(store):
     store.set_state("stop_requested", "1")
+    store.set_state("user_stopped", "1")
 
 
 def stop_requested(store) -> bool:
     return store.get_state("stop_requested", "0") == "1"
+
+
+def user_stopped(store) -> bool:
+    """사용자가 중지한 채인지. 자동 복구는 이때 켜지 않는다."""
+    return store.get_state("user_stopped", "0") == "1"
+
+
+def clear_user_stopped(store):
+    store.set_state("user_stopped", "0")
 
 
 def clear_stop_request(store):
