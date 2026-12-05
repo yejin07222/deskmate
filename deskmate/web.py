@@ -125,7 +125,7 @@ class App:
         posts = {"/appicon": self._set_app_icon, "/appicon/reset": self._reset_app_icon,
                  "/view": self._view, "/icon": self._set_icon, "/icon/reset": self._reset_icon,
                  "/start": self._open, "/resume": self._open, "/react": self._react,
-                 "/level": self._level, "/routine": self._routine,
+                 "/level": self._level, "/routine": self._routine, "/routine/mode": self._routine_mode,
                  "/add": self._add, "/quick": self._quick,
                  "/finish": self._finish, "/study_off": self._study_off,
                  "/label": self._label, "/label/sample": self._label_sample,
@@ -153,7 +153,7 @@ class App:
         try:
             refused = posts[path](path, fields, self.clock.now())
             if not refused and path in ("/rename", "/goal", "/env/remove", "/env/restore",
-                                    "/icon", "/icon/reset"):
+                                    "/icon", "/icon/reset", "/routine/mode"):
                 self._editing = fields.get("key", "")
         except Exception as e:  # 문구에는 경로나 제목이 섞일 수 있어 종류만 남긴다
             self.store.add_event(self.clock.now(), "web_error", type(e).__name__)
@@ -309,6 +309,32 @@ class App:
             routine.stop(self.store, number, now)
         else:
             return self._reply(400, "거절")
+
+    def _routine_mode(self, path, fields, now):
+        number, mode = _number(fields.get("id")), fields.get("mode", "")
+        if mode not in ("ask", "auto"):
+            return self._reply(400, "알 수 없는 방식")
+        if not any(r["id"] == number and r["answer"] == 1 and r["active"]
+                   for r in self.store.routines()):
+            return self._reply(404, "확인한 반복 일이 아니에요.")
+        self.store.set_routine_auto(number, mode == "auto")
+
+    def _mode_buttons(self, row, **extra) -> str:
+        auto = row["id"] in self.store.routine_auto()
+        return "".join(
+            self._form("/routine/mode", ("✓ " if on == auto else "") + label, id=row["id"],
+                       mode=mode, **extra)
+            for mode, on, label in (("ask", False, "시간 되면 물어보기"),
+                                    ("auto", True, "자동으로 켜기")))
+
+    def _routine_panel(self, key, summary, rows) -> str:
+        """반복 일 줄의 편집 칸."""
+        opened = ""
+        if key == self._editing:
+            opened, self._editing = " open", ""
+        buttons = "".join(self._mode_buttons(row, key=key) for row in rows)
+        return (f'<details class="edit"{opened}><summary>{summary}</summary>'
+                f'<div class="panel">{buttons}<a class="close" href="/">닫기</a></div></details>')
 
     def _resolve_urls(self):
         if self.resolve is None:
@@ -575,6 +601,12 @@ class App:
                      f'value="{value}"></label>')
             parts.append(self._form("/goal", "저장", field, key=todo.key))
             parts.append(f'<p class="sub">시작하면 열리는 창</p>{self._chips(todo.key)}')
+        for row in self.store.routines():
+            if (row["kind"], row["value"], row["answer"], row["active"]) == (
+                    "todo", todo.key, 1, 1):
+                when = f"{row['minute'] // 60:02d}:{row['minute'] % 60:02d}"
+                parts.append(f'<p class="sub">반복 일 {when}</p>'
+                             f"{self._mode_buttons(row, key=todo.key)}")
         parts.append(self._icon_forms(todo.key))
         parts.append(self._form("/delete", "삭제", style="danger", key=todo.key))
         parts.append('<a class="close" href="/">닫기</a>')
@@ -765,10 +797,13 @@ class App:
             face = ('<img src="/icon/my:0" alt="" width="48" height="48">'
                     f'<span class="name">{name}</span><span class="note">반복 일</span>')
             start = self._form("/routine/start", face, style="icon", id=row["id"])
-            return f'<li class="cell routine">{start}</li>'
+            panel = self._routine_panel(f"routine:{row['id']}", "⋯", [row])
+            return f'<li class="cell routine">{start}{panel}</li>'
         when = f"{row['minute'] // 60:02d}:{row['minute'] % 60:02d}"
-        return (f'<li class="todo routine"><div class="info"><span class="title">{name}</span>'
-                f'<span class="note">반복 일 · {when}</span></div>'
+        summary = (f'<span class="title">{name}</span>'
+                   f'<span class="note">반복 일 · {when}</span>')
+        panel = self._routine_panel(f"routine:{row['id']}", summary, [row])
+        return (f'<li class="todo routine"><div class="info">{panel}</div>'
                 f'{self._form("/routine/start", "시작", style="go", id=row["id"])}</li>')
 
     def _list(self, current, resuming) -> str:
@@ -861,6 +896,7 @@ class App:
             [r["id"] for r in coach.open_suggestions(self.store, self.clock.now())],
             [(t.key, t.title, str(t.due), t.done) for t in items + checked], self.store.goals(),
             [(r["id"], r["answer"], r["active"]) for r in self.store.routines()],
+            sorted(self.store.routine_auto()),
             [env_remove.chips(self.store, t.key, self.clock.now()) for t in items],
             [totals.by_task(self.store, self.cfg, self.clock.now()).get(key, totals.NONE)[0] // 60
              for key in sorted(self.store.goals())])
@@ -1110,7 +1146,8 @@ class App:
         if row["answer"] is None:
             return (self._form("/routine", "맞다", id=row["id"], answer="yes", **extra)
                     + self._form("/routine", "아니다", id=row["id"], answer="no", **extra))
-        return self._form("/routine", "그만 챙기기", id=row["id"], answer="stop", **extra)
+        return (self._mode_buttons(row, **extra)
+                + self._form("/routine", "그만 챙기기", id=row["id"], answer="stop", **extra))
 
     def _candidates(self):
         """메인 창의 질문: 아직 답하지 않은 반복 일 하나. 나머지는 설정에도 있다."""

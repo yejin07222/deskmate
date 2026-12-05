@@ -57,6 +57,7 @@ class Context:
     quiet_until: datetime | None = None
     past: tuple = ()
     routines: tuple = ()
+    auto: frozenset = frozenset()  # 자동으로 켜는 반복 일 id (묻지 않는다)
     doing: frozenset = frozenset()  # {(종류, 값)}
     resume: tuple | None = None  # (할 일 key, 쉰 초)
     ask: tuple | None = None  # 애매한 지금 화면 (프로그램, 정리한 제목, 추측)
@@ -209,6 +210,12 @@ def _routine_day(row, day) -> bool:
     return row["weekday"] == day.weekday()
 
 
+def due_now(row, now) -> bool:
+    """확인한 반복 일의 시각이 지금인지."""
+    return (row["answer"] == 1 and bool(row["active"]) and _routine_day(row, now)
+            and 0 <= (_minute(now) - row["minute"]) % 1440 < ROUTINE_WINDOW_MIN)
+
+
 def _skip_this_time(ctx, row, history) -> bool:
     """"덜"이면 한 번 건너 한 번: 지난번에 물었으면 이번은 쉰다."""
     for back in range(1, 8):
@@ -221,6 +228,8 @@ def _skip_this_time(ctx, row, history) -> bool:
 def _routine(ctx):
     for row in ctx.routines:
         if row["answer"] != 1 or not row["active"] or (row["kind"], row["value"]) in ctx.doing:
+            continue
+        if row["id"] in ctx.auto:
             continue
         target = f"routine:{row['id']}"
         history = _history(ctx, "routine", target)

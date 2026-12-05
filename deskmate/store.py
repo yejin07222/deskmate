@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS routines(
     unit TEXT NOT NULL, weekday INTEGER, minute INTEGER NOT NULL,
     duration_min INTEGER NOT NULL, days INTEGER NOT NULL, found_ts TEXT NOT NULL,
     answer INTEGER, answered_ts TEXT, active INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS routine_auto(routine_id INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS similar_asks(
     todo_key TEXT PRIMARY KEY, source_key TEXT NOT NULL, asked_ts TEXT NOT NULL,
     items TEXT NOT NULL, answer INTEGER, answered_ts TEXT);
@@ -108,7 +109,7 @@ TABLES = ("records", "audio", "events", "state", "idle_questions", "activity", "
           "launches", "launch_items", "resume_offers", "web_tabs",
           "decisions", "suggestions", "routines",
           "judgments", "companions", "llm_calls", "title_answers", "title_cache", "reviews",
-          "labels", "eval_answers", "env_removed", "similar_asks")
+          "labels", "eval_answers", "env_removed", "similar_asks", "routine_auto")
 # 앞뒤나 LLM 으로 정한 틱은 작업 환경(20)에 쓰지 않는다.
 _NOT_GUESSED = ("ts NOT IN (SELECT ts FROM judgments WHERE source IN ('llm', 'neighbor'))")
 # 할 일과 LMS 내용. 기본 wipe 는 남기고 wipe --all 만 지운다.
@@ -603,6 +604,16 @@ class Store:
             for column, value in changes.items():
                 self._db.execute(f"UPDATE routines SET {column} = ? WHERE id = ?",
                                  (value, number))
+
+    def routine_auto(self) -> set[int]:
+        """"자동으로 켜기"를 고른 반복 일."""
+        return {r["routine_id"] for r in self._rows("SELECT routine_id FROM routine_auto")}
+
+    def set_routine_auto(self, number, on: bool):
+        sql = ("INSERT OR IGNORE INTO routine_auto VALUES (?)" if on
+               else "DELETE FROM routine_auto WHERE routine_id = ?")
+        with self._lock, self._db:
+            self._db.execute(sql, (number,))
 
     def todo_names(self) -> dict[str, str]:
         """LMS 과제의 바꾼 이름. 동기화가 건드리지 않는 곳에 둔다."""

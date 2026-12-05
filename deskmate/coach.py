@@ -5,7 +5,7 @@ import threading
 from dataclasses import replace
 from datetime import timedelta
 
-from . import control, decide, launcher, lms_sync, resume, review, routine, session
+from . import control, decide, environment, launcher, lms_sync, resume, review, routine, session
 from .classify import REST, STUDY, TASK
 from .decide import ASK, NONE, OPEN
 from .judge import open_todos, title_key
@@ -101,6 +101,20 @@ def _open_routine(store, cfg, row, now, open_windows, opener, playing=()) -> int
                                source="routine", playing=playing)
     launcher.open_one(store, cfg, kind, value, open_windows, opener)
     return None
+
+
+def _running(store, cfg, row, windows) -> bool:
+    """반복 일의 대상이 이미 켜져 있는지. 사이트는 브라우저만 켜므로 브라우저를 본다."""
+    kind, value = row["kind"], row["value"]
+    opened = launcher.open_items(cfg, windows)
+    if kind == "site":
+        return bool(opened[1] & set(WEB_BROWSERS))
+    if kind == "todo":
+        env = environment.build(store, value, interval_sec=cfg.interval_sec)
+        targets = [item for item, _ in launcher.targets(store, cfg, env, value)]
+        return session.current(store) == value or (
+            bool(targets) and all(launcher.is_open(item, opened) for item in targets))
+    return launcher.is_open((kind, value.lower() if kind == "program" else value), opened)
 
 
 def _open_target(store, cfg, kind, target, now, open_windows, opener, playing=()):
@@ -215,7 +229,66 @@ class Coach:
             self._checked_at = now
             self._settle(now)
             if not control.is_paused(self.store):
+                self._auto_open(now)
                 self._check(now)
+
+    def _auto_open(self, now):
+        """"자동으로 켜기" 반복 일. 해당 요일에 한 번만 판단하고 이유를 남긴다."""
+        chosen = self.store.routine_auto()
+        for row in routines_for(self.store, self.cfg):
+            number, today = row["id"], str(now.date())
+            if (number not in chosen or not decide.due_now(row, now)
+                    or self.store.get_state(f"routine_auto_{number}") == today):
+                continue
+            self.store.set_state(f"routine_auto_{number}", today)
+            target, why = f"routine:{number}", None
+            try:
+                windows = self.list_windows()
+                if decide.in_class(now, self.cfg):
+                    why = "수업 시간"
+                elif _running(self.store, self.cfg, row, windows):
+                    why = "이미 켜져 있음"
+                else:
+                    self._start_routine(now, row, target, windows)
+            except Exception as e:  # 문구에는 경로나 제목이 섞일 수 있다
+                self.store.add_event(now, "open_error", type(e).__name__)
+                why = f"열기 실패: {type(e).__name__}"
+            action, reason = (OPEN, f"자동으로 켜기: {target}") if why is None else (
+                NONE, f"자동으로 켜지 않음: {why} ({target})")
+            suggestion = None
+            if why is None:
+                name = routine.label(self.store, row["kind"], row["value"])
+                if row["kind"] == "program":
+                    name = name.removesuffix(".exe")
+                suggestion = self._announce(now, target, f"{name} 켰어요")
+            self.store.add_decision(now, json.dumps({"level": level(self.store)}), action,
+                                    reason, suggestion)
+
+    def _start_routine(self, now, row, target, windows):
+        if row["kind"] == "todo":
+            self._launched = launcher.launch(self.store, self.cfg, row["value"], now, windows,
+                                             self.opener, source="routine")
+        elif not launcher.open_one(self.store, self.cfg, row["kind"], row["value"], windows,
+                                   self.opener):
+            raise FileNotFoundError(target)
+        else:
+            self._launched = None
+
+    def _announce(self, now, target, message) -> int:
+        number = self.store.add_suggestion(
+            ts=to_text(now), kind="routine", situation=target, target=target, action=OPEN,
+            level=level(self.store), message=message, delivery="sent")
+        if self._launched:
+            self.store.set_suggestion_launch(number, self._launched)
+        try:
+            if not self.enabled():
+                self.store.set_delivery(number, "disabled")
+            else:
+                self.notify(message)
+        except Exception as e:
+            self.store.set_delivery(number, "failed")
+            self.store.add_event(now, "notify_error", type(e).__name__)
+        return number
 
     def offer_resume(self, key, break_start, now):
         """기록기가 쉬다 돌아온 순간을 찾았을 때."""
@@ -279,6 +352,7 @@ class Coach:
             excluded=bool(record) and (record.presence == EXCLUDED or record.reason == OWN),
             quiet_until=quiet_until(store), past=past,
             routines=tuple(routines_for(store, cfg)), doing=frozenset(doing),
+            auto=frozenset(store.routine_auto()),
             resume=(returned[0], (now - returned[1]).total_seconds()) if returned else None)
 
     def _verify(self, key, now) -> str | None:
