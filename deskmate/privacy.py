@@ -6,10 +6,20 @@ def _normalize(app: str) -> str:
     return app.lower().removesuffix(".exe")
 
 
+# 주소에는 계정·대화 번호와 파일 이름이 들어 있을 수 있다. 뒤의 " - 브라우저"는 남긴다.
+_ADDRESS = re.compile(r"(?i)(?:(?:https?|file|ftp)://|\bwww\.).*?(?= - |$)"
+                      r"|^(?:[\w-]+\.)+[a-z]{2,}/\S*?(?= - |$)")
+
+
+def mask_address(title: str | None) -> str | None:
+    return _ADDRESS.sub("(주소)", title) if title else title
+
+
 def redact_title(app: str, title: str | None, exclude_apps) -> str | None:
+    """저장해도 되는 제목. 제외 앱은 지우고, 주소는 가린다."""
     if _normalize(app) in {_normalize(e) for e in exclude_apps}:
         return None
-    return title
+    return mask_address(title)
 
 
 # 방문 기록에서 주소를 찾는 브라우저

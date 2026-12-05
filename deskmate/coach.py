@@ -241,26 +241,34 @@ class Coach:
                     or self.store.get_state(f"routine_auto_{number}") == today):
                 continue
             self.store.set_state(f"routine_auto_{number}", today)
-            target, why = f"routine:{number}", None
+            target, why, asking = f"routine:{number}", None, False
             try:
                 windows = self.list_windows()
                 if decide.in_class(now, self.cfg):
                     why = "수업 시간"
                 elif _running(self.store, self.cfg, row, windows):
                     why = "이미 켜져 있음"
+                elif session.current(self.store) or control.is_hand_study(self.store):
+                    asking = True  # 하던 것이 있으면 켜지 않고 묻는다
                 else:
                     self._start_routine(now, row, target, windows)
             except Exception as e:  # 문구에는 경로나 제목이 섞일 수 있다
                 self.store.add_event(now, "open_error", type(e).__name__)
                 why = f"열기 실패: {type(e).__name__}"
-            action, reason = (OPEN, f"자동으로 켜기: {target}") if why is None else (
-                NONE, f"자동으로 켜지 않음: {why} ({target})")
+            if why:
+                action, reason = NONE, f"자동으로 켜지 않음: {why} ({target})"
+            elif asking:
+                action, reason = ASK, f"자동 켜기 대신 물음: 하는 일 있음 ({target})"
+                self._launched = None
+            else:
+                action, reason = OPEN, f"자동으로 켜기: {target}"
             suggestion = None
             if why is None:
                 name = routine.label(self.store, row["kind"], row["value"])
                 if row["kind"] == "program":
                     name = name.removesuffix(".exe")
-                suggestion = self._announce(now, target, f"{name} 켰어요")
+                message = f"{name} 시간이에요. 켤까요?" if asking else f"{name} 켰어요"
+                suggestion = self._announce(now, target, message, action)
             self.store.add_decision(now, json.dumps({"level": level(self.store)}), action,
                                     reason, suggestion)
 
@@ -274,9 +282,9 @@ class Coach:
         else:
             self._launched = None
 
-    def _announce(self, now, target, message) -> int:
+    def _announce(self, now, target, message, action) -> int:
         number = self.store.add_suggestion(
-            ts=to_text(now), kind="routine", situation=target, target=target, action=OPEN,
+            ts=to_text(now), kind="routine", situation=target, target=target, action=action,
             level=level(self.store), message=message, delivery="sent")
         if self._launched:
             self.store.set_suggestion_launch(number, self._launched)

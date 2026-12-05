@@ -6,7 +6,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from . import (appwindow, autostart, coach, control, evaluate, history, launcher, lms_sync, media,
-               notify, protocol, recent_files, supervisor, todos, tray, web)
+               notify, protocol, recent_files, supervisor, titles, todos, tray, web)
 from . import llm as llm_module
 from .canvas import CanvasClient, CanvasError
 from .config import CONFIG_PATH, PROJECT_ROOT, ConfigError, load_config
@@ -233,6 +233,19 @@ def _supervise(revive) -> int:
     return 0
 
 
+def _clean_titles(store, apply):
+    """바꾸기 전 제목은 앞부분(주소의 사이트까지)만 보인다."""
+    found = titles.preview(store)
+    for table, old, new, count in found:
+        shown = "/".join(old.split("/")[:3])[:60]
+        print(f"{table}  {count}행  {shown}…  →  {new}")
+    print(f"모두 {len(found)}종류, {sum(f[3] for f in found)}행")
+    if apply:
+        print("바꿈:", titles.apply(store), "행")
+    elif found:
+        print("바꾸려면 --yes 를 붙여 다시 실행하세요.")
+
+
 def _status(cfg, store):
     now = SystemClock().now()
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -381,6 +394,8 @@ def _parser():
     demo = commands.add_parser("demo", help="가짜 데이터로 돌려보기")
     demo.add_argument("--port", type=int, default=8766)
     demo.add_argument("--ollama", action="store_true", help="가짜 답 대신 내 Ollama 사용")
+    commands.add_parser("clean-titles", help="저장된 주소 모양의 제목 가리기").add_argument(
+        "--yes", action="store_true", help="미리 보기가 아니라 바꾸기")
     wipe = commands.add_parser("wipe")
     wipe.add_argument("--yes", action="store_true")
     wipe.add_argument("--all", action="store_true", help="할 일과 LMS 내용까지 삭제")
@@ -448,6 +463,8 @@ def main(argv=None) -> int:
         elif args.command == "hand-study":
             control.set_hand_study(store, args.mode == "on")
             print("공부 모드:", args.mode)
+        elif args.command == "clean-titles":
+            _clean_titles(store, args.yes)
         elif args.command == "stop":
             control.request_stop(store)
             print("중지를 요청했습니다.")

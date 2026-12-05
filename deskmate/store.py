@@ -605,6 +605,19 @@ class Store:
                 self._db.execute(f"UPDATE routines SET {column} = ? WHERE id = ?",
                                  (value, number))
 
+    def title_counts(self, table) -> list[tuple]:
+        """table 은 코드가 정한 표 이름이다."""
+        return [(r["title"], r["n"]) for r in self._rows(
+            f"SELECT title, COUNT(*) AS n FROM {table} WHERE title IS NOT NULL GROUP BY title")]
+
+    def replace_titles(self, changes):
+        """changes: (표, 지금 제목, 새 제목). 지운 내용이 WAL 에 남지 않게 비운다."""
+        with self._lock:
+            with self._db:
+                for table, old, new in changes:
+                    self._db.execute(f"UPDATE {table} SET title = ? WHERE title = ?", (new, old))
+            self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
     def routine_auto(self) -> set[int]:
         """"자동으로 켜기"를 고른 반복 일."""
         return {r["routine_id"] for r in self._rows("SELECT routine_id FROM routine_auto")}
