@@ -102,7 +102,10 @@ def measure(store, launch_id) -> Metrics:
     if env.sound_url:
         companions.add(("web", env.sound_url))
     # 주소 때문에 따로 켜지 않은 작업 동반 브라우저는 기록에 없어도 작업 동반이다.
-    companions |= {("program", app) for app, _ in env.programs if app in BROWSERS}
+    companions |= {("program", app) for app, _ in env.programs
+                   if app in BROWSERS and app not in env.used}
+    # 쓰기만 한 프로그램은 우리가 열었어도 작업 동반이 아니라 쓰였는지로 본다.
+    companions -= {("program", app) for app in env.used}
 
     added = seen - ours - sets["already_open"]
     if any(kind in ("url", "web") for kind, _ in ours):  # 우리가 연 주소 때문에 뜬 브라우저

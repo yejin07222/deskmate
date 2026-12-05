@@ -132,7 +132,7 @@ def launch(store, cfg, key, now, open_windows, opener, source="start", only=None
     env = environment.build(store, key, until or now, cfg.interval_sec)
     opened = open_items(cfg, open_windows)
     opened[0].update(open_web_items(store, cfg, key, open_windows, playing))
-    companions = {("program", app) for app, _ in env.programs}
+    companions = {("program", app) for app, _ in env.programs if app not in env.used}
     if env.sound_url:
         companions.add(("web", env.sound_url))
     session.start(store, key, now)  # 이어하기 수락도 "시작"과 같다

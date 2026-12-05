@@ -266,6 +266,13 @@ class Store:
             "SELECT ts FROM activity WHERE todo_key = ? AND ts <= ? ORDER BY ts",
             (key, to_text(until)))]
 
+    def task_front_ticks(self, key, until) -> list[dict]:
+        """그 과제로 분류된 틱의 (시각, 맨 앞 프로그램, 파일). 추측한 틱은 뺀다."""
+        return self._rows(
+            "SELECT ac.ts AS ts, r.app AS app, ac.file AS file FROM activity ac "
+            "LEFT JOIN records r ON r.ts = ac.ts WHERE ac.todo_key = ? AND ac.ts <= ? "
+            f"AND ac.{_NOT_GUESSED} ORDER BY ac.ts", (key, to_text(until)))
+
     def task_tick_counts(self, today, monday) -> list[tuple]:
         """[(할 일 key, 오늘 틱 수, 이번 주 틱 수, 전체 틱 수)]."""
         with self._lock:

@@ -21,10 +21,12 @@ def _learned(store, key, now, interval_sec) -> list[tuple]:
     """물려줄 수 있는 [종류, 값, 경로]. 뺀 항목과 LMS 페이지는 없다."""
     env = environment.build(store, key, now, interval_sec)
     items = ([("file", name, path) for name, path in env.files]
-             + [("program", app, path) for app, path in env.programs]
+             + [("used" if app in env.used else "program", app, path)
+                for app, path in env.programs]
              + [("web", url, app) for url, app in env.web])
     gone = env_remove.removed(store, key)
-    return [item for item in items if item[:2] not in gone]
+    return [item for item in items
+            if ("program" if item[0] == "used" else item[0], item[1]) not in gone]
 
 
 def find(store, todo, now, interval_sec):

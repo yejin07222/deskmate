@@ -13,6 +13,13 @@ SOUND_SHARE = 0.2  # 그 과제 시간의 이만큼 이상 소리를 낸 프로�
 SESSION_GAP_SEC = 1800
 TAB_MIN_SEC = 60
 MAX_FRONT_TABS = 5
+USED_SESSIONS = 3  # 쓴 프로그램은 최근 작업 구간 3번에서 본다
+USED_SHARE = 0.1
+USED_MIN_SEC = 120
+# 윈도우 기본 창과 DeskMate 자신
+_NOT_PROGRAMS = {"explorer.exe", "searchhost.exe", "searchapp.exe", "startmenuexperiencehost.exe",
+                 "shellexperiencehost.exe", "lockapp.exe", "applicationframehost.exe",
+                 "pythonw.exe"}
 _NO_LIMIT = datetime(9999, 1, 1, tzinfo=KST)
 
 
@@ -23,6 +30,7 @@ class Environment:
     url: str | None
     web: tuple = ()  # (지운 주소, 브라우저 exe 이름)
     sound_url: str | None = None  # web 중 소리 낸 탭
+    used: tuple = ()  # programs 중 소리 없이 쓰기만 한 것 (작업 동반이 아니다)
 
     @property
     def items(self):
@@ -37,8 +45,10 @@ def build(store, key, until=None, interval_sec=5) -> Environment:
     paths = store.file_paths()
     files = tuple((name, paths.get(name)) for name in store.task_file_names(key))
     total, sounding = store.task_sound_ticks(key)
-    programs = tuple((app, store.exe_path(app)) for app, count in sorted(sounding.items())
-                     if total and count >= SOUND_SHARE * total)
+    sound_apps = {app for app, count in sounding.items()
+                  if total and count >= SOUND_SHARE * total}
+    used = _used_programs(store, key, until or _NO_LIMIT, interval_sec) - sound_apps
+    programs = tuple((app, store.exe_path(app)) for app in sorted(sound_apps | used))
     lms = store.assignment_url(key)
     web, sound = _web_tabs(store, key, until or _NO_LIMIT, interval_sec, lms)
     asked = store.similar_ask(key)
@@ -50,9 +60,30 @@ def build(store, key, until=None, interval_sec=5) -> Environment:
             extra = [(name, path) for k, name, path in old if k == kind and name not in have]
             return tuple(sorted([*own, *extra], key=lambda item: item[0]))
 
-        files, programs = merged(files, "file"), merged(programs, "program")
+        own = {app for app, _ in programs}
+        used |= {name for k, name, _ in old if k == "used" and name not in own}
+        files = merged(files, "file")
+        programs = merged(merged(programs, "program"), "used")
         web = web or tuple((url, app) for k, url, app in old if k == "web")
-    return Environment(files, programs, lms, web, sound)
+    return Environment(files, programs, lms, web, sound, tuple(sorted(used)))
+
+
+def _used_programs(store, key, until, interval_sec) -> set:
+    """최근 작업 구간 3번의 10% 이상이고 2분 이상 맨 앞이었던 프로그램. 파일 틱은 세지 않는다."""
+    sessions, total, front, later = 1, 0, Counter(), None
+    for row in reversed(store.task_front_ticks(key, until)):
+        ts = from_text(row["ts"])
+        if later and (later - ts).total_seconds() > SESSION_GAP_SEC:
+            sessions += 1
+            if sessions > USED_SESSIONS:
+                break
+        later = ts
+        total += 1
+        app = (row["app"] or "").lower()
+        if app and not row["file"] and app not in _NOT_PROGRAMS:
+            front[app] += 1
+    return {app for app, count in front.items()
+            if count >= USED_SHARE * total and count * interval_sec >= USED_MIN_SEC}
 
 
 def _session_bounds(store, key, until):

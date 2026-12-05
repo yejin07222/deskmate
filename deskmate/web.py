@@ -96,6 +96,7 @@ class App:
         self._editing = ""  # 다음 화면에서 편집 칸을 열어 둘 할 일 key
 
     def handle(self, method, path, headers, body) -> tuple[int, dict, bytes]:
+        self._shown = None  # 칩에 쓰는 열린 창. 요청마다 한 번만 읽는다
         port = self.cfg.web_port
         # 다른 이름으로 들어온 요청(DNS 바꿔치기)은 거절한다.
         if headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
@@ -185,7 +186,8 @@ class App:
             known = launcher.targets(self.store, self.cfg, env, key)
             number = launcher.launch(self.store, self.cfg, key, now, windows, self.opener,
                                      playing=self._playing())
-            self._notice = self._opened(todo.title, number, known)
+            self._notice = self._opened(todo.title, number, known) + self._open_names(
+                key, number, known)
         else:  # 이어하기는 브라우저가 닫힌 경우에만 주소를 연다
             resume.accept(self.store, self.cfg, key, now, windows, self.opener)
 
@@ -233,6 +235,16 @@ class App:
             session.start(self.store, todos.add(self.store, title, kind=todos.TEMP), now)
         if fields.get("study") == "1":
             control.set_hand_study(self.store, True)
+
+    def _open_names(self, key, number, known) -> str:
+        """기억해 둔 것 중 이미 열려 있어 다시 열지 않은 것."""
+        there = {(i["kind"], i["item"]) for i in self.store.launch_items(number)
+                 if i["set"] == "already_open"}
+        titles = {history.canonical(r["url"]): r["title"]
+                  for r in self.store.web_tabs(key) if r["url"]}
+        names = [self._item_name(*item, titles) for item, _ in known if item in there]
+        names = ", ".join(name for name in names if name)
+        return f". 열려 있음: {names}" if names else ""
 
     def _opened(self, title, number, known) -> str:
         ours = [i for i in self.store.launch_items(number) if i["set"] == "ours"]
@@ -504,12 +516,19 @@ class App:
         titles = {history.canonical(r["url"]): r["title"]
                   for r in self.store.web_tabs(key) if r["url"]}
         chips = []
+        if self._shown is None:
+            windows = self.list_windows()
+            self._shown = windows, launcher.open_items(self.cfg, windows), self._playing()
+        windows, base, playing = self._shown
+        opened = (set(base[0]), *base[1:])
+        opened[0].update(launcher.open_web_items(self.store, self.cfg, key, windows, playing))
         for kind, value in self._targets(key):
             name = self._item_name(kind, value, titles)
             if name:
+                state = " · 열려 있음" if launcher.is_open((kind, value), opened) else ""
                 drop = self._form("/env/remove", "✕", style="x", aria="빼기",
                                   values={"key": key, "kind": kind, "item": value})
-                chips.append(f'<span class="chip">{html.escape(name)}{drop}</span>')
+                chips.append(f'<span class="chip">{html.escape(name)}{state}{drop}</span>')
         empty = "" if chips else "아직 배운 창 없음"
         gone = env_remove.chips(self.store, key, self.clock.now())
         for kind, value, how in gone:
