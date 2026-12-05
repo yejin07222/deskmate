@@ -1487,3 +1487,19 @@ DeskMate 창이 맨 앞인 틱은 프로그램·제목·소리를 저장하지 �
 1. 스크린타임에서 DeskMate를 보던 시간은 뺀다.
 2. 요일 반복 일만 칸에 넣고, 매일·평일 반복 일은 달력 아래에 한 줄.
 3. ◀ ▶로 지난달·다음 달을 넘긴다(`/calendar?month=YYYY-MM` 대신 `/calendar/YYYY-MM`).
+
+## 강제 종료 뒤 자동 복구와 감시 로그 (9)
+
+감시 프로그램까지 밖에서 종료되면(최적화 프로그램 등) 로그온 전까지 다시 켜지지 않았다.
+
+- 작업 `DeskMate`(로그온, `supervise`)는 그대로 둔다.
+- 작업 `DeskMate-revive`를 더한다: 5분마다 `supervise --revive`. 이미 떠 있으면 아무것도 하지 않는다.
+- `stop`은 "사용자가 중지함"을 저장한다. `--revive`는 이 표시가 있으면 아무것도 하지 않는다. `--revive` 없는 `supervise`(로그온, 수동)와 `run`은 표시를 지운다.
+- `data/supervisor.log`에 시각과 함께 감시 시작, 기록기 시작, 종료 코드, 재시작 대기를 남긴다. 창 제목, 경로, 오류 문구는 남기지 않는다.
+- `install-autostart`는 두 작업을 만들고 `uninstall-autostart`는 둘 다 지운다.
+
+### 합격 기준 (`tests/test_revive.py`, 실제 작업·프로세스 없음)
+1. 복구 작업 XML: 5분(`PT5M`) 반복 트리거, 인자 `-m deskmate supervise --revive`.
+2. 설치는 두 작업을 만들고, 제거는 둘 다 지운다.
+3. 중지한 뒤 `--revive`는 기록기를 띄우지 않는다. `supervise`는 표시를 지우고 띄운다.
+4. 로그에 기록기 시작, 종료 코드, 대기 시간이 남는다.
