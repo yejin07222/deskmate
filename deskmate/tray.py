@@ -1,5 +1,5 @@
 """트레이 아이콘의 메뉴와 동작. 윈도우 호출은 winapi.TrayIcon 에 있다."""
-from . import control
+from . import control, images
 
 OPEN, PAUSE = 1, 2  # 0 은 "메뉴에서 아무것도 고르지 않음"
 
@@ -20,6 +20,11 @@ class Controls:
         if control.is_paused(self.store):
             return "tray_pause"
         return "tray_study" if control.is_hand_study(self.store) else "tray_rec"
+
+    def icon_file(self):
+        """사용자가 넣은 아이콘의 경로. 없으면 None."""
+        path = images.app_path(self.store.icons_dir, self.icon().removeprefix("tray_"))
+        return path if path.is_file() else None
 
     def run(self, command):
         if command == OPEN and self.open_page is not None:

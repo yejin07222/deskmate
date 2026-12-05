@@ -482,11 +482,14 @@ class TrayIcon:
 
     def _load_icon(self):
         """상태에 맞는 아이콘. 파일을 못 읽으면 윈도우 기본 아이콘."""
-        name = self.controls.icon()
+        custom = getattr(self.controls, "icon_file", lambda: None)()
+        path = custom or _ICON_DIR / f"{self.controls.icon()}.ico"
+        # 사진을 바꾸면 같은 경로라도 새로 읽는다.
+        name = str(path), custom.stat().st_mtime_ns if custom else 0
         if name not in self._icons:
             size = self._user32.GetSystemMetrics(_SM_CXSMICON)
             self._icons[name] = self._user32.LoadImageW(
-                None, str(_ICON_DIR / f"{name}.ico"), _IMAGE_ICON, size, size, _LR_LOADFROMFILE)
+                None, str(path), _IMAGE_ICON, size, size, _LR_LOADFROMFILE)
         return self._icons[name] or self._user32.LoadIconW(None, _IDI_APPLICATION)
 
     def _refresh_icon(self):

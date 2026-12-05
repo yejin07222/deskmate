@@ -1,12 +1,14 @@
 """올린 사진을 아이콘으로 (PLAN.md ④). 파일은 data/icons/ 에만 둔다."""
 import io
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageDraw, ImageOps
 
 MAX_FILE = 5 * 1024 * 1024
 MAX_PIXELS = 40_000_000
 SIZE = 32
 _FORMATS = ("PNG", "JPEG")
+# 상태 점의 색
+DOTS = {"rec": "#7a828b", "pause": "#a39c95", "study": "#8fb8aa"}
 # 기본 도트 아이콘: 체크 표시가 있는 종이
 _DOTS = ("................",
          "..##########....",
@@ -74,3 +76,27 @@ def remove_todo(folder, key):
 def remove_all_todos(folder):
     for path in folder.glob("todo-*.png"):
         path.unlink(missing_ok=True)
+
+
+def app_path(folder, state):
+    return folder / f"app_{state}.ico"
+
+
+def save_app(folder, data):
+    """상태마다 16·32px .ico. 오른쪽 아래 점이 상태를 보인다."""
+    photo = square(data)
+    folder.mkdir(parents=True, exist_ok=True)
+    for state, color in DOTS.items():
+        sizes = []
+        for size in (32, 16):
+            image = photo.resize((size, size), Image.LANCZOS)
+            start = size * 10 // 16
+            ImageDraw.Draw(image).ellipse((start, start, size - 1, size - 1), fill=color)
+            sizes.append(image)
+        sizes[0].save(app_path(folder, state), "ICO", sizes=[(16, 16), (32, 32)],
+                      append_images=sizes[1:])
+
+
+def remove_app(folder):
+    for state in DOTS:
+        app_path(folder, state).unlink(missing_ok=True)

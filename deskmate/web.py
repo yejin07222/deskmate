@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import (__version__, coach, control, decide, env_remove, environment, goal, history, images, judge, labels,
                launcher, page, resume, routine, session, similar,
-               todos, totals, views)
+               todos, totals, tray, views)
 from .config import CONFIG_PATH, PROJECT_ROOT, WEEKDAYS
 from .models import OWN
 from .privacy import has_excluded_word
@@ -26,7 +26,7 @@ _SECTION = re.compile(r"\s*-\s*\d+\s*분반\s*$")
 _PAREN = re.compile(r"\s*[(（]((?:[^()（）]|[(（][^()（）]*[)）])*)[)）]")
 _HANGUL = re.compile(r"[ᄀ-ᇿ㄰-㆏가-힣一-鿿]")
 MAX_BODY = 4096
-_UPLOADS = ("/icon",)
+_UPLOADS = ("/icon", "/appicon")
 _MAX_UPLOAD_BODY = images.MAX_FILE + 65536
 QUICK_TITLE = "그냥 공부"
 _BUTTONS = (("start", "지금 시작"), ("later", "30분 뒤에"), ("rest", "지금은 쉴래"),
@@ -114,13 +114,15 @@ class App:
             return self._reply(200, pages[path]())
         if method == "GET" and path == "/state":
             return 200, {**_HEADERS, "Content-Type": "text/plain"}, self._state().encode()
-        if method == "GET" and path == "/favicon.ico":
-            return 200, {**_HEADERS, "Content-Type": "image/x-icon"}, _FAVICON.read_bytes()
+        if method == "GET" and (path == "/favicon.ico" or path.startswith("/app-icon/")):
+            icon = self._app_icon() or _FAVICON
+            return 200, {**_HEADERS, "Content-Type": "image/x-icon"}, icon.read_bytes()
         if method == "GET" and path == "/font":
             return 200, {**_HEADERS, "Content-Type": "font/woff2"}, _FONT.read_bytes()
         if method == "GET" and path.startswith("/icon/"):
             return self._icon(path.removeprefix("/icon/").partition("?")[0])
-        posts = {"/view": self._view, "/icon": self._set_icon, "/icon/reset": self._reset_icon,
+        posts = {"/appicon": self._set_app_icon, "/appicon/reset": self._reset_app_icon,
+                 "/view": self._view, "/icon": self._set_icon, "/icon/reset": self._reset_icon,
                  "/start": self._open, "/resume": self._open, "/react": self._react,
                  "/level": self._level, "/routine": self._routine,
                  "/add": self._add, "/quick": self._quick,
@@ -156,7 +158,7 @@ class App:
             self.store.add_event(self.clock.now(), "web_error", type(e).__name__)
             return self._reply(500, f"처리하지 못했어요 (오류: {type(e).__name__})")
         back = "/label" if path.startswith("/label") else "/"
-        if path in ("/pause", "/config", "/theme", "/view") or fields.get("back") == "settings":
+        if path in ("/pause", "/config", "/theme", "/view", "/appicon", "/appicon/reset") or fields.get("back") == "settings":
             back = "/settings"
         where = fields.get("back", "")
         if where.startswith("calendar/") and views.parse_month(where.removeprefix("calendar/")):
@@ -328,6 +330,23 @@ class App:
         return self._document(views.screen_page(self.store, self.cfg, self.clock.now(), week)
                               + self._footer("screentime"))
 
+    def _app_icon(self):
+        return tray.Controls(self.store, self.clock, None).icon_file()
+
+    def _favicon_url(self) -> str:
+        """사용자 아이콘은 상태나 사진이 바뀌면 주소가 바뀌어야 브라우저가 새로 읽는다."""
+        path = self._app_icon()
+        return f"/app-icon/{path.stem}-{path.stat().st_mtime_ns}.ico" if path else "/favicon.ico"
+
+    def _set_app_icon(self, path, fields, now):
+        try:
+            images.save_app(self.store.icons_dir, fields.get("file", b""))
+        except ValueError:
+            return self._reply(400, "png나 jpg 그림만 받아요.")
+
+    def _reset_app_icon(self, path, fields, now):
+        images.remove_app(self.store.icons_dir)
+
     def _view(self, path, fields, now):
         name = fields.get("view", "")
         if name not in ("list", "icon"):
@@ -418,7 +437,7 @@ class App:
         data = f' data-theme="{self._theme()}"' + (f' data-state="{state}"' if state else "")
         return ('<!doctype html><html lang="ko"><meta charset="utf-8">'
                 '<meta name="viewport" content="width=device-width">'
-                f'<title>{PAGE_TITLE}</title><link rel="icon" href="/favicon.ico">'
+                f'<title>{PAGE_TITLE}</title><link rel="icon" href="{self._favicon_url()}">'
                 f"<style>{page.STYLE}</style><body{data}>"
                 f'<header><h1>{PAGE_TITLE}</h1><a href="/settings" aria-label="설정">⚙</a></header>'
                 f"{body}<script>{page.SCRIPT}</script></body></html>")
@@ -891,7 +910,7 @@ class App:
             ("/help/hotkeys", "단축키 안내"), ("/help/records", "무엇을 기록하나요"),
             ("/help/about", "DeskMate 정보")))
         return self._sub_page("설정", (
-            f"{self._levels(open_=True)}{themes}{self._view_forms()}<h3>기록</h3>{pause}"
+            f"{self._levels(open_=True)}{themes}{self._view_forms()}{self._app_icon_forms()}<h3>기록</h3>{pause}"
             f"{self._routines()}<h3>설정 파일</h3>{self._form('/config', '설정 파일 열기')}"
             f'<h3>연결 상태</h3><p>LMS: {lms}</p><p>로컬 AI: {ai}</p><ul>{links}</ul>'
             '<p><a class="danger" href="/wipe">기록 전부 지우기</a></p>'), back="/")
@@ -900,6 +919,14 @@ class App:
         buttons = "".join(self._form("/view", label, view=name)
                           for name, label in (("list", "목록"), ("icon", "아이콘")))
         return f"<h3>보기 방식: {'아이콘' if self._icons() else '목록'}</h3>{buttons}"
+
+    def _app_icon_forms(self) -> str:
+        return ('<h3>DeskMate 아이콘</h3>'
+                '<form method="post" action="/appicon" enctype="multipart/form-data">'
+                f'<input type="hidden" name="token" value="{self.token}">'
+                '<input type="file" name="file" accept=".png,.jpg,.jpeg" required '
+                'aria-label="DeskMate 아이콘 사진"><button>아이콘 바꾸기</button></form>'
+                + self._form("/appicon/reset", "기본으로 되돌리기"))
 
     def _wipe_page(self):
         return self._sub_page("기록 전부 지우기", (
