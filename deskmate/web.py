@@ -10,7 +10,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from . import (__version__, coach, control, decide, env_remove, environment, goal, history, judge, labels,
-               launcher, page, resume, routine, session, todos, totals, views)
+               launcher, page, resume, routine, session, similar,
+               todos, totals, views)
 from .config import CONFIG_PATH, PROJECT_ROOT, WEEKDAYS
 from .models import OWN
 from .privacy import has_excluded_word
@@ -143,6 +144,10 @@ class App:
         if todo is None:
             return self._reply(404, "목록에 없는 할 일이에요. 끝났거나 지워졌을 수 있어요.")
         self._resolve_urls()
+        if path == "/start":
+            question = self._similar(todo, fields, now)
+            if question:
+                return question
         windows = self.list_windows()
         coach.accept_by_start(self.store, key, now)
         if path == "/start":
@@ -155,6 +160,26 @@ class App:
             self._notice = self._opened(todo.title, number, known)
         else:  # 이어하기는 브라우저가 닫힌 경우에만 주소를 연다
             resume.accept(self.store, self.cfg, key, now, windows, self.opener)
+
+    def _similar(self, todo, fields, now):
+        """비슷한 이름의 창을 물려받을지 묻는 화면. 물을 것이 없으면 None."""
+        asked = self.store.similar_ask(todo.key)
+        if asked and asked["answer"] is not None:
+            return None
+        if asked and fields.get("similar") in ("yes", "no"):
+            self.store.answer_similar(todo.key, fields["similar"] == "yes", now)
+            return None
+        found = similar.find(self.store, todo, now, self.cfg.interval_sec)
+        if found is None:
+            return None
+        other, items = found
+        self.store.ask_similar(todo.key, other.key, items, now)
+        more = {"key": todo.key, "back": fields.get("back", "")}
+        return self._reply(200, self._sub_page("같은 창으로 열까요?", (
+            f"<p>{html.escape(todo.title)}은(는) {html.escape(other.title)}와(과) 비슷해 보여요. "
+            "같은 창으로 열까요?</p>"
+            + self._form("/start", "맞아", style="go", similar="yes", **more)
+            + self._form("/start", "아니야", similar="no", **more)), back="/"))
 
     def _add(self, path, fields, now):
         course = fields.get("course") or None

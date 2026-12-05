@@ -1,4 +1,5 @@
 """과제별 작업 환경 (요구사항 20)과 "지난번에 열려 있던 것"."""
+import json
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
@@ -40,6 +41,17 @@ def build(store, key, until=None, interval_sec=5) -> Environment:
                      if total and count >= SOUND_SHARE * total)
     lms = store.assignment_url(key)
     web, sound = _web_tabs(store, key, until or _NO_LIMIT, interval_sec, lms)
+    asked = store.similar_ask(key)
+    if asked and asked["answer"] == 1:  # 물려받은 것: 파일·프로그램은 합치고 웹은 아직 없을 때만
+        old = json.loads(asked["items"])
+
+        def merged(own, kind):
+            have = {name for name, _ in own}
+            extra = [(name, path) for k, name, path in old if k == kind and name not in have]
+            return tuple(sorted([*own, *extra], key=lambda item: item[0]))
+
+        files, programs = merged(files, "file"), merged(programs, "program")
+        web = web or tuple((url, app) for k, url, app in old if k == "web")
     return Environment(files, programs, lms, web, sound)
 
 

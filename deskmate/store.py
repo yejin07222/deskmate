@@ -74,6 +74,9 @@ CREATE TABLE IF NOT EXISTS routines(
     unit TEXT NOT NULL, weekday INTEGER, minute INTEGER NOT NULL,
     duration_min INTEGER NOT NULL, days INTEGER NOT NULL, found_ts TEXT NOT NULL,
     answer INTEGER, answered_ts TEXT, active INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS similar_asks(
+    todo_key TEXT PRIMARY KEY, source_key TEXT NOT NULL, asked_ts TEXT NOT NULL,
+    items TEXT NOT NULL, answer INTEGER, answered_ts TEXT);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS judgments(
     ts TEXT PRIMARY KEY, rules_category TEXT, rules_todo_key TEXT, rules_rule INTEGER NOT NULL,
@@ -104,7 +107,7 @@ TABLES = ("records", "audio", "events", "state", "idle_questions", "activity", "
           "launches", "launch_items", "resume_offers", "web_tabs",
           "decisions", "suggestions", "routines",
           "judgments", "companions", "llm_calls", "title_answers", "title_cache", "reviews",
-          "labels", "eval_answers", "env_removed")
+          "labels", "eval_answers", "env_removed", "similar_asks")
 # 앞뒤나 LLM 으로 정한 틱은 작업 환경(20)에 쓰지 않는다.
 _NOT_GUESSED = ("ts NOT IN (SELECT ts FROM judgments WHERE source IN ('llm', 'neighbor'))")
 # 할 일과 LMS 내용. 기본 wipe 는 남기고 wipe --all 만 지운다.
@@ -339,6 +342,24 @@ class Store:
             self._db.execute("UPDATE resume_offers SET accepted_ts = ? "
                              "WHERE todo_key = ? AND accepted_ts IS NULL",
                              (to_text(now), todo_key))
+
+    def similar_ask(self, todo_key) -> dict | None:
+        rows = self._rows("SELECT * FROM similar_asks WHERE todo_key = ?", (todo_key,))
+        return rows[0] if rows else None
+
+    def ask_similar(self, todo_key, source_key, items, now):
+        """답하기 전에 다시 물으면 후보와 목록만 새로 한다."""
+        with self._lock, self._db:
+            self._db.execute(
+                "INSERT INTO similar_asks VALUES (?, ?, ?, ?, NULL, NULL) "
+                "ON CONFLICT(todo_key) DO UPDATE SET source_key = excluded.source_key, "
+                "items = excluded.items", (todo_key, source_key, to_text(now), items))
+
+    def answer_similar(self, todo_key, yes: bool, now):
+        with self._lock, self._db:
+            self._db.execute(
+                "UPDATE similar_asks SET answer = ?, answered_ts = ? "
+                "WHERE todo_key = ? AND answer IS NULL", (int(yes), to_text(now), todo_key))
 
     def env_removed(self, todo_key) -> list[dict]:
         """뺀 기록 (되돌린 것 포함), 오래된 것부터."""
