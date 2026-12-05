@@ -65,8 +65,8 @@ def test_default_icon(app, store):
 def test_upload_and_reset(app, store, data_dir, fmt, extra, size):
     key = add_todo(store)
     assert upload(app, "/icon", picture(fmt=fmt), key=key, **extra) == 303
-    saved = Image.open(icon_file(data_dir, key))
-    assert saved.format == "PNG" and saved.size == size
+    with Image.open(icon_file(data_dir, key)) as saved:  # 열어 두면 윈도우에서 못 지운다
+        assert saved.format == "PNG" and saved.size == size
     assert request(app, "GET", f"/icon/{key}")[2] == icon_file(data_dir, key).read_bytes()
     assert post(app, "/icon/reset", key=key) == 303 and not icon_file(data_dir, key).exists()
 
