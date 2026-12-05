@@ -99,3 +99,23 @@ def test_choose_in_window(store, cfg, clock, game):
     store.set_routine_auto(1, True)
     store.wipe_all()
     assert store.routine_auto() == set()
+
+
+@pytest.mark.parametrize("busy", ["session", "study"])
+def test_busy_asks_instead(store, data_dir, clock, game, busy):
+    from deskmate import coach, control
+
+    from stage3 import add_todo, start
+
+    store.set_routine_auto(1, True)
+    if busy == "session":
+        start(store, add_todo(store), clock)
+    else:
+        control.set_hand_study(store, True)
+    opened, sent = run(store, data_dir, clock)
+    assert opened == [] and sent == ["fakegame 시간이에요. 켤까요?"]
+    assert ("ask", "자동 켜기 대신 물음: 하는 일 있음 (routine:1)") in decisions(data_dir)
+    opener = Opener()
+    number = coach.open_suggestions(store, clock.now())[0]["id"]
+    assert coach.react(store, config(data_dir), number, "start", clock.now(), (), opener)
+    assert opener.opened[0].endswith("fakegame.exe")
