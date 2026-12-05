@@ -81,6 +81,9 @@ border-top:1px solid var(--line);padding:4px 8px;text-align:right;font-size:13px
 button.link{border:0;background:none;padding:0;color:inherit;font-size:inherit;
 text-decoration:underline}
 nav{display:flex;justify-content:space-between;gap:12px;margin-bottom:6px}
+.tabs form{margin:0 2px 0 0}
+button.tab{font-size:13px;padding:0 6px}
+button.tab.on{background:var(--button);color:var(--button_text)}
 table.month{width:100%;table-layout:fixed}
 .month th,.month td{border:1px solid var(--line);padding:1px;vertical-align:top;
 overflow:hidden;font-size:11px}
