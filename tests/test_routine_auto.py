@@ -44,7 +44,7 @@ def run(store, data_dir, clock, windows=(), **cfg):
 
 
 def decisions(data_dir):
-    return [(r["action"], r["reason"]) for r in rows(data_dir, "decisions")]
+    return [tuple(r) for r in rows(data_dir, "decisions", "action, reason")]
 
 
 def test_default_asks(store, data_dir, clock, game):
