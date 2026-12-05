@@ -95,7 +95,8 @@ text-overflow:ellipsis;text-align:left}
 .today{background:var(--button);color:var(--button_text)}
 .today .entry,.today summary{color:var(--button_text);background:none}
 .bars{list-style:none;margin:0;padding:0}
-.bars li{display:grid;grid-template-columns:1fr auto;margin-bottom:6px}
+.bars li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 8px;margin-bottom:6px}
+.bars .name{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bar{grid-column:1/-1;height:8px;background:var(--button)}
 .bars .bar.rest{background:var(--sub)}
 table{border-collapse:collapse;font-size:13px}

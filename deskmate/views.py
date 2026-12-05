@@ -10,8 +10,8 @@ from .privacy import has_excluded_word
 
 _SHOWN = 2  # 날 칸에 바로 보이는 수
 _YEARS = range(2000, 2101)
-_CATEGORIES = (("task", "할 일"), ("study", "공부"), ("rest", "휴식"), ("away", "자리 비움"),
-               ("excluded", "기록 제외"), (None, "분류 못 함"))
+_QUICK = "그냥 공부"
+_CATEGORIES = (("study", _QUICK), ("rest", "휴식"), ("away", "자리 비움"), (None, "분류 못 함"))
 _TOP_PROGRAMS = 8
 
 
@@ -77,7 +77,7 @@ def _bar_list(kind, rows) -> str:
     total = sum(seconds for _, seconds, _ in rows)
     return "<ul class=\"bars\">" + "".join(
         f'<li data-kind="{kind}" data-name="{html.escape(name)}">'
-        f'<span>{html.escape(name)}</span><span class="time">{totals.duration(seconds)}</span>'
+        f'<span class="name">{html.escape(name)}</span><span class="time">{totals.duration(seconds)}</span>'
         f'<div class="bar{style} w{round(100 * seconds / total)}"></div></li>'
         for name, seconds, style in rows) + "</ul>"
 
@@ -86,15 +86,26 @@ def screen_page(store, cfg, now, week) -> str:
     start = now.replace(hour=0, minute=0, second=0, microsecond=0)
     if week:
         start -= timedelta(days=start.weekday())
-    categories, programs = Counter(), Counter()
+    categories, programs, tasks = Counter(), Counter(), Counter()
+    known = {t.key: t for t in todos.list_todos(store, include_done=True, now=now)}
     for row in store.usage_between(start, now):
         app = (row["app"] or "").lower()
         if row["presence"] == "excluded":
-            categories["excluded"] += cfg.interval_sec
+            continue  # 기록 제외는 보이지 않는다
         elif "away" in (row["presence"], row["category"]):
             categories["away"] += cfg.interval_sec
         elif app:  # 프로그램이 빈 틱은 DeskMate 를 보던 시간이라 넣지 않는다
-            categories[row["category"]] += cfg.interval_sec
+            category, key = row["category"], row["todo_key"]
+            todo = known.get(key)
+            if category == "task" and todo and todo.kind == todos.TEMP and todo.title == _QUICK:
+                category = "study"
+            if category == "task" and key:
+                title = todo.title if todo else "지운 할 일"
+                if has_excluded_word(title, cfg.exclude_words):
+                    title = "그 밖의 할 일"
+                tasks[title] += cfg.interval_sec
+            else:
+                categories[None if category == "task" else category] += cfg.interval_sec
             name = app.removesuffix(".exe")
             if has_excluded_word(name, cfg.exclude_words):  # 나중에 더한 제외 단어
                 name = "그 밖"
@@ -108,12 +119,17 @@ def screen_page(store, cfg, now, week) -> str:
     tabs = (('<span>일</span>', '<a href="/screentime/week">주</a>') if not week
             else ('<a href="/screentime">일</a>', '<span>주</span>'))
     nav = f"<main><nav>{''.join(tabs)}</nav>"
-    if not categories:
+    if not categories and not tasks:
         return f"{nav}<p>기록 없음</p></main>"
-    by_category = [(name, categories[key], " rest" if key == "rest" else "")
+    body = nav
+    if tasks:
+        body += _bar_list("todo", [(name, seconds, "") for name, seconds in tasks.most_common()])
+    others_rows = [(name, categories[key], " rest" if key == "rest" else "")
                    for key, name in _CATEGORIES if categories[key]]
-    body = f"{nav}<h3>분류별</h3>{_bar_list('category', by_category)}"
+    if others_rows:
+        body += _bar_list("category", others_rows)
     if top:
         by_program = [(name, seconds, "") for name, seconds in top]
-        body += f"<h3>프로그램별</h3>{_bar_list('program', by_program)}"
+        body += (f"<details><summary>▸ 프로그램별 보기</summary>"
+                 f"{_bar_list('program', by_program)}</details>")
     return body + "</main>"
