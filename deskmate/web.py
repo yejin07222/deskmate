@@ -515,10 +515,9 @@ class App:
                 f'<span class="note">{" · ".join(notes)}</span>{week_total}</summary>'
                 f"{self._edit_panel(todo)}</details></div>{button}</li>")
 
-    def _status_text(self) -> str:
+    def _last_activity(self):
+        """최근 1분의 마지막 분류. 없으면 None."""
         now = self.clock.now()
-        if control.is_paused(self.store):
-            return "일시정지 중"
         # DeskMate 화면을 보는 동안은 그 직전 상태를 보여준다.
         records = self.store.records_between(now - timedelta(hours=12), now)
         until = now
@@ -527,9 +526,29 @@ class App:
         last = self.store.activity_between(until - timedelta(minutes=1), records[-1].ts
                                            ) if records else []
         if not last or last[-1].ts < until - timedelta(minutes=1):
+            return None
+        return last[-1]
+
+    def _guess(self):
+        """자동 분류가 할 일일 때의 (문구, 할 일 | None). 아니면 None."""
+        last = None if control.is_paused(self.store) else self._last_activity()
+        if last is None or last.category != "task":
+            return None
+        todo = next((t for t in self._todos() if t.key == last.todo_key), None)
+        name = f"{todo.title} 하는" if todo else "할 일"
+        return f"{name} 중인 것 같아요", todo
+
+    def _status_text(self) -> str:
+        if control.is_paused(self.store):
+            return "일시정지 중"
+        guess = self._guess()
+        if guess:
+            return guess[0]
+        last = self._last_activity()
+        if last is None:
             return "기록 없음"
-        return {"rest": "쉬는 중", "away": "자리 비움", "study": "공부 중",
-                "task": "할 일 하는 중"}.get(last[-1].category, "기록 제외")
+        return {"rest": "쉬는 중", "away": "자리 비움", "study": "공부 중"}.get(
+            last.category, "기록 제외")
 
     def _timer(self, todo, spent):
         """맨 위 칸: 지금 하는 일, 없으면 공부 시간."""
@@ -548,11 +567,14 @@ class App:
         ticks = self.store.study_ticks(today, today - timedelta(days=today.weekday()))
         studied = [f"{n * self.cfg.interval_sec // 3600}:"
                    f"{n * self.cfg.interval_sec // 60 % 60:02d}" for n in ticks]
-        status = self._status_text()
+        sub = f'<p class="sub">오늘 {studied[0]} · 이번 주 {studied[1]}</p>'
+        guess = self._guess()
+        if guess:
+            text, found = guess
+            button = self._form("/start", "이걸로 시작", style="go", key=found.key) if found else ""
+            return f"<p>{html.escape(text)}</p>{button}{sub}"
         return ('<p class="now">지금 하는 일 없음</p>'
-                + f"<p>{status}</p>"
-                + '<p class="clock">00:00:00</p>'
-                f'<p class="sub">오늘 {studied[0]} · 이번 주 {studied[1]}</p>')
+                f'<p>{self._status_text()}</p><p class="clock">00:00:00</p>{sub}')
 
     def _top(self, items, current, spent):
         """알림 문구, 질문 또는 타이머, 끝내기, 공부 모드."""
