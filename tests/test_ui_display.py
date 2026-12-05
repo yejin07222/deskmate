@@ -80,7 +80,7 @@ def test_zero_totals_hidden(app, store, clock, ticks, shown):
 
 @pytest.mark.parametrize("category, words", [
     ("rest", "쉬는 중"), ("study", "공부 중"), ("away", "자리 비움"),
-    ("task", "할 일 하는 중"), (None, "기록 제외"), ("none", "기록 없음")])
+    ("task", "가짜 보고서 작성 하는 중인 것 같아요"), (None, "기록 제외"), ("none", "기록 없음")])
 def test_idle_status(app, store, clock, category, words):
     key = add_todo(store)
     if category != "none":
