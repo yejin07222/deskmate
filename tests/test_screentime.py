@@ -1,7 +1,7 @@
 """스크린타임 창 (PLAN.md ③). 손으로 계산한 작은 데이터. T0 = 2026-12-02(수) 10:00.
 
 약속: GET /screentime (오늘), /screentime/week (월요일부터). 막대 줄은
-<li data-kind="category|program" data-name="...">…<span class="time">시간</span>…</li>
+<li data-kind="todo|category|program" data-name="...">…<span class="time">시간</span>…</li>
 """
 import re
 from datetime import timedelta
@@ -38,8 +38,10 @@ def test_day(app, store):
     seed(store)
     text = get(app)
     assert "<title>DeskMate</title>" in text and "data-state" not in text
-    assert bars(text, "category") == {"할 일": "1시간", "휴식": "15분", "자리 비움": "10분",
-                                      "기록 제외": "5분"}
+    assert bars(text, "todo") == {"지운 할 일": "1시간"}  # my:1 은 목록에 없다
+    assert bars(text, "category") == {"휴식": "15분", "자리 비움": "10분"}
+    assert "기록 제외" not in text and "▸ 프로그램별 보기</summary>" in text
+    assert text.index('data-kind="program"') > text.index("<details")
     assert bars(text, "program") == {"fakeword": "1시간", "fakevideo": "15분"}
     assert "가짜 비밀 제목" not in text and "가짜 영상" not in text and " style=" not in text
     assert re.search(r'class="bar rest w\d+"', text)
@@ -49,7 +51,7 @@ def test_day(app, store):
 def test_week(app, store):
     seed(store)
     text = get(app, "/screentime/week")
-    assert bars(text, "category")["공부"] == "30분"
+    assert bars(text, "category")["그냥 공부"] == "30분"
     assert bars(text, "program")["fakeword"] == "1시간 30분"
     assert 'href="/screentime"' in text
 
@@ -64,3 +66,17 @@ def test_rest_of_programs(app, store):
 
 def test_empty(app):
     assert "기록 없음" in get(app)
+
+
+def test_by_todo(app, store):
+    from deskmate import todos
+
+    key = todos.add(store, "가짜 <긴> 과제 이름")
+    quick = todos.add(store, "그냥 공부", kind=todos.TEMP)
+    seed_activity(store, at(7), 20, "task", key, app="fake.exe", title="가짜")
+    seed_activity(store, at(8), 10, "task", quick, app="fake.exe", title="가짜")
+    seed_activity(store, at(8, 30), 5, "study", app="fake.exe", title="가짜")
+    seed_activity(store, at(9), 3, None, app="fake.exe", title="가짜")
+    text = get(app)
+    assert bars(text, "todo") == {"가짜 &lt;긴&gt; 과제 이름": "20분"}
+    assert bars(text, "category") == {"그냥 공부": "15분", "분류 못 함": "3분"}
