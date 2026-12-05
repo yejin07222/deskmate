@@ -31,7 +31,7 @@ def add(store, title, due, course=None):
 def test_month(app, store):
     store.set_setting("theme", "lime")
     text = get(app)
-    assert "<title>DeskMate 캘린더</title>" in text and 'data-theme="lime"' in text
+    assert "<title>DeskMate</title>" in text and 'data-theme="lime"' in text
     assert "2026년 12월" in text and "data-state" not in text
     days = re.findall(r'<td data-day="(\d{4}-\d\d-\d\d)"', text)
     assert days[0] == "2026-12-01" and days[-1] == "2026-12-31" and len(days) == 31

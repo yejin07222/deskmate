@@ -37,7 +37,7 @@ def seed(store):
 def test_day(app, store):
     seed(store)
     text = get(app)
-    assert "<title>DeskMate 스크린타임</title>" in text and "data-state" not in text
+    assert "<title>DeskMate</title>" in text and "data-state" not in text
     assert bars(text, "category") == {"할 일": "1시간", "휴식": "15분", "자리 비움": "10분",
                                       "기록 제외": "5분"}
     assert bars(text, "program") == {"fakeword": "1시간", "fakevideo": "15분"}
