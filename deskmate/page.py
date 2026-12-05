@@ -84,6 +84,17 @@ nav{display:flex;justify-content:space-between;gap:12px;margin-bottom:6px}
 .tabs form{margin:0 2px 0 0}
 button.tab{font-size:13px;padding:0 6px}
 button.tab.on{background:var(--button);color:var(--button_text)}
+#todos.icons{display:flex;flex-wrap:wrap;align-content:flex-start}
+.icons .group{width:100%}
+.cell{width:33%;min-width:0;text-align:center;padding:4px}
+.cell:has(details[open]){width:100%}
+.cell>form{display:block;margin:0}
+button.icon{width:100%;border:0;background:none;padding:2px}
+.cell img{image-rendering:pixelated}
+.cell .name{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+.cell.current{background:var(--panel)}
+.cell.done .name{text-decoration:line-through;color:var(--sub)}
+.cell>.edit>summary{font-size:13px}
 table.month{width:100%;table-layout:fixed}
 .month th,.month td{border:1px solid var(--line);padding:1px;vertical-align:top;
 overflow:hidden;font-size:11px}

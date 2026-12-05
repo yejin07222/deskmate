@@ -5,6 +5,7 @@ import threading
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import images
 from .models import KST, Activity, AudioSource, Event, Record
 
 DB_NAME = "deskmate.db"
@@ -139,7 +140,9 @@ class Store:
         db.execute("PRAGMA secure_delete=ON")
         with db:
             db.executescript(SCHEMA)
-        return cls(db)
+        store = cls(db)
+        store.icons_dir = data_dir / "icons"
+        return store
 
     def close(self):
         with self._lock:
@@ -687,6 +690,8 @@ class Store:
                 keep = {"state": " WHERE NOT (key = 'paused' AND value = '1')"}
                 counts = {t: self._db.execute(f"DELETE FROM {t}{keep.get(t, '')}").rowcount
                           for t in TABLES + (TODO_TABLES if include_todos else ())}
+            if include_todos:
+                images.remove_all_todos(self.icons_dir)
             # 지운 내용이 WAL 이나 빈 페이지에 남지 않게 한다.
             self._db.execute("VACUUM")
             busy = self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]

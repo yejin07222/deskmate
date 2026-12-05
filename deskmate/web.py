@@ -9,7 +9,7 @@ from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from . import (__version__, coach, control, decide, env_remove, environment, goal, history, judge, labels,
+from . import (__version__, coach, control, decide, env_remove, environment, goal, history, images, judge, labels,
                launcher, page, resume, routine, session, similar,
                todos, totals, views)
 from .config import CONFIG_PATH, PROJECT_ROOT, WEEKDAYS
@@ -26,6 +26,8 @@ _SECTION = re.compile(r"\s*-\s*\d+\s*분반\s*$")
 _PAREN = re.compile(r"\s*[(（]((?:[^()（）]|[(（][^()（）]*[)）])*)[)）]")
 _HANGUL = re.compile(r"[ᄀ-ᇿ㄰-㆏가-힣一-鿿]")
 MAX_BODY = 4096
+_UPLOADS = ("/icon",)
+_MAX_UPLOAD_BODY = images.MAX_FILE + 65536
 QUICK_TITLE = "그냥 공부"
 _BUTTONS = (("start", "지금 시작"), ("later", "30분 뒤에"), ("rest", "지금은 쉴래"),
             ("study", "이건 공부 중이야"), ("stop", "오늘은 그만"))
@@ -52,6 +54,23 @@ def _drop_english(match) -> str:
     english = (re.search("[A-Za-z]", inside) and not _HANGUL.search(inside)
                and not re.fullmatch("[IVX]+", inside.strip()))
     return "" if english else match[0]
+
+
+def body_limit(path) -> int:
+    return _MAX_UPLOAD_BODY if path in _UPLOADS else MAX_BODY
+
+
+def _multipart(content_type, body) -> dict:
+    """{이름: 글자}. "file" 만 바이트 그대로."""
+    boundary = content_type.partition("boundary=")[2].strip('"').encode()
+    fields = {}
+    for part in body.split(b"--" + boundary) if boundary else ():
+        head, found, value = part.partition(b"\r\n\r\n")
+        name = re.search(rb'; name="([^"]*)"', head)
+        if found and name:
+            name, value = name[1].decode("ascii", "replace"), value.removesuffix(b"\r\n")
+            fields[name] = value if name == "file" else value.decode("utf-8", "replace")
+    return fields
 
 
 def short_course(name: str) -> str:
@@ -99,7 +118,10 @@ class App:
             return 200, {**_HEADERS, "Content-Type": "image/x-icon"}, _FAVICON.read_bytes()
         if method == "GET" and path == "/font":
             return 200, {**_HEADERS, "Content-Type": "font/woff2"}, _FONT.read_bytes()
-        posts = {"/start": self._open, "/resume": self._open, "/react": self._react,
+        if method == "GET" and path.startswith("/icon/"):
+            return self._icon(path.removeprefix("/icon/").partition("?")[0])
+        posts = {"/view": self._view, "/icon": self._set_icon, "/icon/reset": self._reset_icon,
+                 "/start": self._open, "/resume": self._open, "/react": self._react,
                  "/level": self._level, "/routine": self._routine,
                  "/add": self._add, "/quick": self._quick,
                  "/finish": self._finish, "/study_off": self._study_off,
@@ -112,22 +134,29 @@ class App:
         if method != "POST" or path not in posts:
             return self._reply(404, "없음")
 
-        form = parse_qs(body.decode("utf-8", "replace"))
-        token = form.get("token", [""])[0]
+        content_type = headers.get("Content-Type") or ""
+        if path in _UPLOADS and content_type.startswith("multipart/form-data"):
+            fields = _multipart(content_type, body)
+        else:
+            form = parse_qs(body.decode("utf-8", "replace"))
+            fields = {name: values[0] for name, values in form.items()}
+        token = fields.get("token", "")
         if not secrets.compare_digest(token.encode(), self.token.encode()):
             return self._reply(403, "오래된 페이지라 아무것도 하지 않았어요. DeskMate가 다시 "
                                     "시작되면 전에 열어 둔 페이지의 버튼은 동작하지 않아요. "
                                     "새로고침한 뒤 다시 눌러 주세요.")
-        fields = {name: values[0] for name, values in form.items()}
+        if len(fields.get("file", b"")) > images.MAX_FILE:
+            return self._reply(413, "5MB가 넘는 파일은 받지 않아요.")
         try:
             refused = posts[path](path, fields, self.clock.now())
-            if not refused and path in ("/rename", "/goal", "/env/remove", "/env/restore"):
+            if not refused and path in ("/rename", "/goal", "/env/remove", "/env/restore",
+                                    "/icon", "/icon/reset"):
                 self._editing = fields.get("key", "")
         except Exception as e:  # 문구에는 경로나 제목이 섞일 수 있어 종류만 남긴다
             self.store.add_event(self.clock.now(), "web_error", type(e).__name__)
             return self._reply(500, f"처리하지 못했어요 (오류: {type(e).__name__})")
         back = "/label" if path.startswith("/label") else "/"
-        if path in ("/pause", "/config", "/theme") or fields.get("back") == "settings":
+        if path in ("/pause", "/config", "/theme", "/view") or fields.get("back") == "settings":
             back = "/settings"
         where = fields.get("back", "")
         if where.startswith("calendar/") and views.parse_month(where.removeprefix("calendar/")):
@@ -299,6 +328,76 @@ class App:
         return self._document(views.screen_page(self.store, self.cfg, self.clock.now(), week)
                               + self._footer("screentime"))
 
+    def _view(self, path, fields, now):
+        name = fields.get("view", "")
+        if name not in ("list", "icon"):
+            return self._reply(400, "없는 보기 방식")
+        self.store.set_setting("view", name)
+
+    def _icons(self) -> bool:
+        return self.store.get_setting("view") == "icon"
+
+    def _icon(self, key):
+        if not todos.KEY.fullmatch(key):
+            return self._reply(404, "없음")
+        path = images.todo_path(self.store.icons_dir, key)
+        data = path.read_bytes() if path.is_file() else images.default_png()
+        return 200, {**_HEADERS, "Content-Type": "image/png"}, data
+
+    def _icon_url(self, key) -> str:
+        """그림이 바뀌면 주소도 바뀌게 한다."""
+        path = images.todo_path(self.store.icons_dir, key)
+        return f"/icon/{key}?v={path.stat().st_mtime_ns if path.is_file() else 0}"
+
+    def _known(self, key) -> bool:
+        return any(t.key == key for t in sum(self._listed(), []))
+
+    def _set_icon(self, path, fields, now):
+        key = fields.get("key", "")
+        if not self._known(key):
+            return self._reply(404, "목록에 없는 할 일이에요.")
+        try:
+            images.save_todo(self.store.icons_dir, key, fields.get("file", b""),
+                             fields.get("original") == "1")
+        except ValueError:
+            return self._reply(400, "png나 jpg 그림만 받아요.")
+
+    def _reset_icon(self, path, fields, now):
+        key = fields.get("key", "")
+        if not self._known(key):
+            return self._reply(404, "목록에 없는 할 일이에요.")
+        images.remove_todo(self.store.icons_dir, key)
+
+    def _icon_forms(self, key) -> str:
+        hidden = (f'<input type="hidden" name="token" value="{self.token}">'
+                  f'<input type="hidden" name="key" value="{html.escape(key)}">')
+        return ('<form method="post" action="/icon" enctype="multipart/form-data">'
+                f'{hidden}<input type="file" name="file" accept=".png,.jpg,.jpeg" required '
+                'aria-label="아이콘 사진">'
+                '<label><input type="checkbox" name="original" value="1"> 원본 그대로</label>'
+                '<button>아이콘 바꾸기</button></form>'
+                + self._form("/icon/reset", "기본으로 되돌리기", key=key))
+
+    def _cell(self, todo, current, resuming):
+        """아이콘 보기의 칸. 누르면 목록의 버튼과 같다."""
+        status = "끝남" if todo.done else "하는 중" if todo.key == current else ""
+        if not status and todo.due:
+            days = (todo.due.date() - self.clock.now().date()).days
+            status = "D-day" if days == 0 else f"D-{days}" if days > 0 else f"D+{-days}"
+        face = (f'<img src="{self._icon_url(todo.key)}" alt="" width="48" height="48">'
+                f'<span class="name">{html.escape(todo.title)}</span>'
+                f'<span class="note">{status}</span>')
+        if not todo.done:
+            face = self._form("/resume" if todo.key == resuming else "/start", face,
+                              style="icon", key=todo.key)
+        opened = ""
+        if todo.key == self._editing:
+            opened, self._editing = " open", ""
+        classes = "cell" + (" current" if todo.key == current else "") + (
+            " done" if todo.done else "")
+        return (f'<li class="{classes}">{face}<details class="edit"{opened}>'
+                f'<summary aria-label="편집">⋯</summary>{self._edit_panel(todo)}</details></li>')
+
     def _tab(self, path, fields, now):
         name = fields.get("tab", "")
         if name not in _TABS:
@@ -438,6 +537,7 @@ class App:
                      f'value="{value}"></label>')
             parts.append(self._form("/goal", "저장", field, key=todo.key))
             parts.append(f'<p class="sub">시작하면 열리는 창</p>{self._chips(todo.key)}')
+        parts.append(self._icon_forms(todo.key))
         parts.append(self._form("/delete", "삭제", style="danger", key=todo.key))
         parts.append('<a class="close" href="/">닫기</a>')
         return f'<div class="panel">{"".join(parts)}</div>'
@@ -478,6 +578,8 @@ class App:
         self.store.set_goal(key, minutes)
 
     def _line(self, todo, current, spent, resuming):
+        if self._icons():
+            return self._cell(todo, current, resuming)
         now = self.clock.now()
         notes = []
         urgent = ""
@@ -621,6 +723,11 @@ class App:
 
     def _routine_line(self, row):
         name = html.escape(routine.label(self.store, row["kind"], row["value"]))
+        if self._icons():
+            face = ('<img src="/icon/my:0" alt="" width="48" height="48">'
+                    f'<span class="name">{name}</span><span class="note">반복 일</span>')
+            start = self._form("/routine/start", face, style="icon", id=row["id"])
+            return f'<li class="cell routine">{start}</li>'
         when = f"{row['minute'] // 60:02d}:{row['minute'] % 60:02d}"
         return (f'<li class="todo routine"><div class="info"><span class="title">{name}</span>'
                 f'<span class="note">반복 일 · {when}</span></div>'
@@ -701,7 +808,8 @@ class App:
         lines = self._list(current, self._resuming(items))
         state = self._state()
         return self._document(
-            f"{self._top(items, current, spent)}<ul id=\"todos\">{lines}</ul>"
+            f"{self._top(items, current, spent)}"
+            f'<ul id="todos"{" class=\"icons\"" if self._icons() else ""}>{lines}</ul>'
             f"{self._add_forms()}{self._footer('todos')}", state=state)
 
     def _state(self) -> str:
@@ -783,10 +891,15 @@ class App:
             ("/help/hotkeys", "단축키 안내"), ("/help/records", "무엇을 기록하나요"),
             ("/help/about", "DeskMate 정보")))
         return self._sub_page("설정", (
-            f"{self._levels(open_=True)}{themes}<h3>기록</h3>{pause}"
+            f"{self._levels(open_=True)}{themes}{self._view_forms()}<h3>기록</h3>{pause}"
             f"{self._routines()}<h3>설정 파일</h3>{self._form('/config', '설정 파일 열기')}"
             f'<h3>연결 상태</h3><p>LMS: {lms}</p><p>로컬 AI: {ai}</p><ul>{links}</ul>'
             '<p><a class="danger" href="/wipe">기록 전부 지우기</a></p>'), back="/")
+
+    def _view_forms(self) -> str:
+        buttons = "".join(self._form("/view", label, view=name)
+                          for name, label in (("list", "목록"), ("icon", "아이콘")))
+        return f"<h3>보기 방식: {'아이콘' if self._icons() else '목록'}</h3>{buttons}"
 
     def _wipe_page(self):
         return self._sub_page("기록 전부 지우기", (
@@ -989,8 +1102,14 @@ def make_server(app, port) -> HTTPServer:
 
         def _serve(self):
             try:
-                length = min(max(int(self.headers.get("Content-Length") or 0), 0), MAX_BODY)
+                declared = max(int(self.headers.get("Content-Length") or 0), 0)
+                length = min(declared, body_limit(self.path))
                 body = self.rfile.read(length) if self.command == "POST" else b""
+                if self.command == "POST" and self.path in _UPLOADS:
+                    # 남은 것을 읽어 버려야 브라우저가 거절 안내를 받는다.
+                    left = min(declared - length, 10 * _MAX_UPLOAD_BODY)
+                    while left > 0 and (chunk := self.rfile.read(min(left, 65536))):
+                        left -= len(chunk)
                 status, headers, content = app.handle(self.command, self.path, self.headers, body)
             except Exception:
                 status, headers, content = 500, dict(_HEADERS), "오류".encode()

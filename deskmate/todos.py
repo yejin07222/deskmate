@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from . import images
 from .models import KST
 from .store import from_text, to_text
 from .times import parse_due
@@ -87,6 +88,7 @@ def edit(store, key, title=None, due=None, clear_due=False):
 
 def delete(store, key):
     store.delete_task(_find_mine(store, key))
+    images.remove_todo(store.icons_dir, key)
 
 
 def rename(store, key, title):
@@ -104,6 +106,7 @@ def remove(store, key):
     if source == "my":
         delete(store, key)
     store.hide_todo(key)
+    images.remove_todo(store.icons_dir, key)
     store.set_goal(key, None)
 
 
