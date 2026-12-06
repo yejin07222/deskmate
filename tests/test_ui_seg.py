@@ -38,6 +38,6 @@ def test_view_row(app, store):
 def test_look():
     from deskmate import page
 
-    rules = dict(re.findall(r"(\.seg[^{,]*)\{([^}]*)\}", page.STYLE))
-    assert "var(--button)" in rules["button.seg.on"] and "display:flex" in rules[".seg"]
-    assert ".row" in page.STYLE
+    on = re.search(r"button\.seg\.on\{([^}]*)\}", page.STYLE)[1]
+    assert "var(--button)" in on and "var(--button_text)" in on
+    assert re.search(r"\.seg\{[^}]*display:flex", page.STYLE) and ".row{" in page.STYLE
