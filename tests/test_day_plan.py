@@ -56,7 +56,7 @@ def test_not_in_the_past_or_when_done(store, data_dir, clock):
 
 
 def test_why(store, data_dir):
-    key = todo(store, "가짜 기말", 4, goal=60)
+    key = todo(store, "가짜 기말", 4, goal=210)
     for back in (1, 2, 3):
         seed_activity(store, T0.replace(hour=14, minute=30) - timedelta(days=back), 20, "task", key)
     item = build(store, data_dir)[0]
