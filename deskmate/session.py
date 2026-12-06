@@ -62,6 +62,12 @@ def cancel(store, now, interval_sec) -> bool:
         since = from_text(store.get_state("session_since"))
         stop(store, now, interval_sec)  # 바로 다시 자동 시작하지 않게 막는다
         store.cancel_start(key, since, now)
+        from .coach import todo_key_of  # coach 가 session 을 쓰므로 여기서 가져온다
+        for row in store.suggestions():  # 시작으로 수락한 제안에는 "수락 후 취소" 표시
+            if (row["reaction"] == "accept" and row["via"] in ("button", "start")
+                    and row["reaction_ts"] and from_text(row["reaction_ts"]) >= since
+                    and todo_key_of(store, row["kind"], row["target"]) == key):
+                store.mark_suggestion_cancelled(row["id"], now)
         store.add_decision(now, observed(todo=key), "cancel_start", "시작 취소", None)
         return True
 

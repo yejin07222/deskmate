@@ -225,9 +225,10 @@ def render(report) -> str:
                     [(y["answered"], y["yes"], _percent(y["ratio"]))])
     lines += ["", f"## 5 제안: {_verdict(s)}",
               "20번 이상에서 수락이 절반 이상이고, 뒤 10번의 무시·거절 비율이 앞 10번보다 낮아야 합격.", ""]
-    lines += _table(("전체", "수락", "미루기", "무시", "거절", "앞 10번 무시·거절", "뒤 10번"), [
+    lines += _table(("전체", "수락", "미루기", "무시", "거절", "앞 10번 무시·거절", "뒤 10번",
+                     "수락 후 취소(뺌)"), [
         (s["total"], s["accept"], s["later"], s["ignore"], s["refuse"],
-         _percent(s["first10"]), _percent(s["last10"]))])
+         _percent(s["first10"]), _percent(s["last10"]), s["cancelled"])])
     lines += ["", "개입 검토(참고)", ""]
     lines += _table(("구분", "수", "15분 안에 그 일을 함"), [
         ("막음", v["blocked"], _percent(v["blocked_done"])),

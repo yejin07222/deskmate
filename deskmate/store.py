@@ -82,6 +82,7 @@ CREATE TABLE IF NOT EXISTS day_plans(
 CREATE TABLE IF NOT EXISTS plan_versions(
     day TEXT NOT NULL, seq INTEGER NOT NULL, ts TEXT NOT NULL, source TEXT NOT NULL,
     items TEXT NOT NULL, PRIMARY KEY(day, seq));
+CREATE TABLE IF NOT EXISTS suggestion_cancelled(suggestion_id INTEGER PRIMARY KEY, ts TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS launch_cancelled(launch_id INTEGER PRIMARY KEY, ts TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS similar_asks(
     todo_key TEXT PRIMARY KEY, source_key TEXT NOT NULL, asked_ts TEXT NOT NULL,
@@ -117,7 +118,7 @@ TABLES = ("records", "audio", "events", "state", "idle_questions", "activity", "
           "decisions", "suggestions", "routines",
           "judgments", "companions", "llm_calls", "title_answers", "title_cache", "reviews",
           "labels", "eval_answers", "env_removed", "similar_asks", "routine_auto", "day_plans", "plan_versions",
-          "launch_cancelled")
+          "launch_cancelled", "suggestion_cancelled")
 # 앞뒤나 LLM 으로 정한 틱은 작업 환경(20)에 쓰지 않는다.
 _NOT_GUESSED = ("ts NOT IN (SELECT ts FROM judgments WHERE source IN ('llm', 'neighbor'))")
 # 할 일과 LMS 내용. 기본 wipe 는 남기고 wipe --all 만 지운다.
@@ -747,8 +748,16 @@ class Store:
                              (to_text(ts), observed, action, reason, suggestion_id))
 
     def suggestions(self, unanswered=False) -> list[dict]:
-        return self._rows("SELECT * FROM suggestions WHERE ? = 0 OR reaction IS NULL "
-                          "ORDER BY ts, id", (int(unanswered),))
+        """cancelled: 수락한 뒤 5분 안에 시작을 취소한 제안이면 1."""
+        return self._rows(
+            "SELECT s.*, s.id IN (SELECT suggestion_id FROM suggestion_cancelled) AS cancelled "
+            "FROM suggestions s WHERE ? = 0 OR reaction IS NULL ORDER BY ts, id",
+            (int(unanswered),))
+
+    def mark_suggestion_cancelled(self, number, now):
+        with self._lock, self._db:
+            self._db.execute("INSERT OR IGNORE INTO suggestion_cancelled VALUES (?, ?)",
+                             (number, to_text(now)))
 
     def add_suggestion(self, **values) -> int:
         """values 의 키는 코드가 정한 열 이름이다."""

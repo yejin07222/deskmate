@@ -21,8 +21,9 @@ def routine_accuracy(store) -> dict:
 
 def suggestion_outcomes(store) -> dict:
     """전달되고 반응이 정해진 제안. "공부 중"(correct)은 거절에도 센다. 되묻기는 뺀다."""
-    reactions = [s["reaction"] for s in store.suggestions()
-                 if s["delivery"] == "sent" and s["reaction"] and s["kind"] != "classify"]
+    shown = [s for s in store.suggestions()
+             if s["delivery"] == "sent" and s["reaction"] and s["kind"] != "classify"]
+    reactions = [s["reaction"] for s in shown if not s["cancelled"]]  # 수락 후 취소는 뺀다
     counts = {name: reactions.count(name)
               for name in ("accept", "later", "ignore", "refuse", "correct")}
     counts["refuse"] += counts["correct"]
@@ -33,7 +34,8 @@ def suggestion_outcomes(store) -> dict:
         return bad / len(part) if part else None
 
     first, last = bad_ratio(reactions[:EDGE]), bad_ratio(reactions[-EDGE:])
-    return {"total": len(reactions), **counts, "enough": enough,
+    return {"total": len(reactions), **counts, "cancelled": len(shown) - len(reactions),
+            "enough": enough,
             "passed": enough and counts["accept"] * 2 >= len(reactions) and last < first,
             "first10": first, "last10": last}
 
