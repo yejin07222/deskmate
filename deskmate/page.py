@@ -120,6 +120,13 @@ border:2px solid transparent;color:var(--text)}
 button.swatch.on{border:2px solid var(--border)}
 .band{display:block;height:8px;border:1px solid var(--line)}
 .swatch{font-size:11px;text-align:center;white-space:nowrap}
+.iconrow{justify-content:flex-start}
+.iconrow .name{flex:1}
+.pic{width:32px;height:32px;image-rendering:pixelated;border:2px solid var(--line)}
+.acts{display:flex;gap:6px;align-items:center}
+.acts form{margin:0}
+.btn{display:inline-block;border:2px solid var(--border);padding:3px 8px;font-size:14px;
+background:var(--button);color:var(--button_text);cursor:pointer}
 .month td{height:auto}
 .daylink{display:block;color:inherit;text-decoration:none;padding:2px;min-height:30px}
 .pips{display:flex;flex-wrap:wrap;gap:2px;align-items:center;min-height:10px;margin-top:2px}
@@ -165,6 +172,8 @@ const t=document.getElementById("timer");
 if(t){const b=Date.now()-t.dataset.sec*1000;setInterval(()=>{
 const n=Math.floor((Date.now()-b)/1000);
 t.textContent=[n/3600,n/60%60,n%60].map(v=>String(Math.floor(v)).padStart(2,"0")).join(":")},1000)}
+document.addEventListener("change",e=>{const i=e.target;
+if(i.matches&&i.matches("input[data-auto]")&&i.files.length)i.form.submit()});
 const s=document.body.dataset.state;
 if(s)setInterval(async()=>{
 if(document.querySelector("details[open]")||/^(INPUT|SELECT)$/.test(document.activeElement.tagName))return;

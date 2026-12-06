@@ -123,6 +123,8 @@ class App:
             return 200, {**_HEADERS, "Content-Type": "image/x-icon"}, icon.read_bytes()
         if method == "GET" and path == "/font":
             return 200, {**_HEADERS, "Content-Type": "font/woff2"}, _FONT.read_bytes()
+        if method == "GET" and path.partition("?")[0] in ("/preview/tray", "/preview/mini"):
+            return self._preview(path.partition("?")[0].removeprefix("/preview/"))
         if method == "GET" and path.startswith("/icon/"):
             return self._icon(path.removeprefix("/icon/").partition("?")[0])
         posts = {"/appicon": self._set_app_icon, "/appicon/reset": self._reset_app_icon,
@@ -406,6 +408,17 @@ class App:
         """사용자 아이콘은 상태나 사진이 바뀌면 주소가 바뀌어야 브라우저가 새로 읽는다."""
         path = self._app_icon()
         return f"/app-icon/{path.stem}-{path.stat().st_mtime_ns}.ico" if path else "/favicon.ico"
+
+    def _preview(self, which):
+        """설정 화면의 아이콘 미리보기: 지금 트레이 아이콘, 지금 미니 아이콘."""
+        file = (self._app_icon() or _FAVICON) if which == "tray" else mini.icon_path(self.store)
+        kind = "image/x-icon" if file.suffix == ".ico" else "image/png"
+        return 200, {**_HEADERS, "Content-Type": kind}, file.read_bytes()
+
+    def _preview_url(self, which) -> str:
+        """그림이 바뀌면 주소도 바뀌게 한다."""
+        file = (self._app_icon() or _FAVICON) if which == "tray" else mini.icon_path(self.store)
+        return f"/preview/{which}?v={file.stat().st_mtime_ns}"
 
     def _set_app_icon(self, path, fields, now):
         try:
@@ -1136,17 +1149,19 @@ class App:
             (label, (name == "icon") == self._icons(), "/view", {"view": name})
             for name, label in (("list", "목록"), ("icon", "아이콘"))])
 
-    def _icon_section(self, title, route, label) -> str:
-        return (f"<h3>{title}</h3>"
+    def _icon_row(self, title, which, route) -> str:
+        """미리보기, 이름, [바꾸기](누르면 바로 파일 고르는 창), [되돌리기]."""
+        return (f'<div class="row iconrow"><img class="pic" src="{self._preview_url(which)}" alt="">'
+                f'<span class="name">{title}</span><span class="acts">'
                 f'<form method="post" action="{route}" enctype="multipart/form-data">'
                 f'<input type="hidden" name="token" value="{self.token}">'
-                '<input type="file" name="file" accept=".png,.jpg,.jpeg" required '
-                f'aria-label="{label} 사진"><button>바꾸기</button></form>'
-                + self._form(f"{route}/reset", "기본으로 되돌리기"))
+                '<label class="btn">바꾸기<input type="file" name="file" '
+                'accept=".png,.jpg,.jpeg" hidden data-auto></label></form>'
+                + self._form(f"{route}/reset", "되돌리기") + "</span></div>")
 
     def _app_icon_forms(self) -> str:
-        return (self._icon_section("트레이 아이콘", "/appicon", "트레이 아이콘")
-                + self._icon_section("미니 아이콘", "/miniicon", "미니 아이콘"))
+        return (self._icon_row("트레이 아이콘", "tray", "/appicon")
+                + self._icon_row("미니 아이콘", "mini", "/miniicon"))
 
     def _wipe_page(self):
         return self._sub_page("기록 전부 지우기", (
