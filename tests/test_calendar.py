@@ -24,6 +24,10 @@ def cell(text, day):
     return re.search(rf'<td data-day="{day}"[^>]*>(.*?)</td>', text, re.S)[1]
 
 
+def is_selected(text, day):
+    return bool(re.search(rf'<td data-day="{day}"[^>]*data-selected', text))
+
+
 def add(store, title, due, course=None):
     from deskmate import todos
 
@@ -90,9 +94,9 @@ def test_day_list(app, store):
     key = add(store, "가짜 <마감> 일", "2026-12-08T23:59", course="가짜과목A")
     add(store, "가짜 다른 날", "2026-12-09T23:59")
     default = get(app)
-    assert 'data-selected' in cell(default, "2026-12-02") and "가짜 <마감>" not in default
+    assert is_selected(default, "2026-12-02") and "가짜 <마감>" not in default
     text = get(app, "/calendar/2026-12-08")
-    assert "data-selected" in cell(text, "2026-12-08") and "data-selected" not in cell(text, "2026-12-02")
+    assert is_selected(text, "2026-12-08") and not is_selected(text, "2026-12-02")
     assert text.count("data-selected") == 1
     rows = re.findall(r'<li class="todo[^"]*">.*?</li>', daylist(text), re.S)
     assert len(rows) == 1 and "&lt;마감&gt;" in rows[0] and "D-6" in rows[0] and "가짜과목A" in rows[0]
