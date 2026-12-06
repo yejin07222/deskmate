@@ -1129,9 +1129,9 @@ class App:
         return self._switch("/mini/top", "미니 아이콘 항상 맨 앞에", on)
 
     def _view_forms(self) -> str:
-        buttons = "".join(self._form("/view", label, view=name)
-                          for name, label in (("list", "목록"), ("icon", "아이콘")))
-        return f"<h3>보기 방식: {'아이콘' if self._icons() else '목록'}</h3>{buttons}"
+        return self._seg("보기 방식", [
+            (label, (name == "icon") == self._icons(), "/view", {"view": name})
+            for name, label in (("list", "목록"), ("icon", "아이콘"))])
 
     def _icon_section(self, title, route, label) -> str:
         return (f"<h3>{title}</h3>"
@@ -1287,12 +1287,20 @@ class App:
     def _levels(self, open_=False):
         current = coach.level(self.store)
         extra = {"back": "settings"} if open_ else {}
+        if open_:
+            return self._seg("관리 정도", [(label, value == current, "/level", {"level": value})
+                                        for value, label in _LEVELS.items()], **extra)
         buttons = "".join(self._form("/level", label, level=value, **extra)
                           for value, label in _LEVELS.items())
-        if open_:
-            return f"<h3>관리 정도: {_LEVELS[current]}</h3>{buttons}"
         return (f'<details class="level"><summary>관리: {_LEVELS[current]}</summary>'
                 f"{buttons}</details>")
+
+    def _seg(self, name, choices, **extra) -> str:
+        """이름은 왼쪽, 붙어 있는 칸 버튼 줄은 오른쪽. 고른 칸은 버튼 색으로 채운다."""
+        buttons = "".join(self._form(path, label, style="seg on" if chosen else "seg",
+                                     **fields, **extra) for label, chosen, path, fields in choices)
+        return (f'<div class="row"><span class="name">{name}</span>'
+                f'<span class="seg">{buttons}</span></div>')
 
     def _routine_rows(self):
         """(행, 설명) — 답을 기다리거나 챙기는 중인 반복 일."""

@@ -106,6 +106,13 @@ background:var(--off)}
 .switch .knob{position:absolute;top:2px;left:2px;width:12px;height:12px;background:var(--border)}
 .switch.on .knob{left:20px;background:var(--button_text)}
 .switch form,form:has(>.switch){margin:0}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0}
+.seg{display:flex}
+.seg form{margin:0}
+button.seg{border:2px solid var(--border);border-left-width:0;background:var(--bg);
+color:var(--text);padding:3px 8px;font-size:14px}
+.seg form:first-child button.seg{border-left-width:2px}
+button.seg.on{background:var(--button);color:var(--button_text)}
 .month td{height:auto}
 .daylink{display:block;color:inherit;text-decoration:none;padding:2px;min-height:30px}
 .pips{display:flex;flex-wrap:wrap;gap:2px;align-items:center;min-height:10px;margin-top:2px}
