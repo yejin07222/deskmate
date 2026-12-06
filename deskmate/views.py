@@ -8,7 +8,7 @@ from . import routine, todos, totals
 from .config import WEEKDAYS
 from .privacy import has_excluded_word
 
-_SHOWN = 2  # 날 칸에 바로 보이는 수
+
 _YEARS = range(2000, 2101)
 _QUICK = "그냥 공부"
 _CATEGORIES = (("study", _QUICK), ("rest", "휴식"), ("away", "자리 비움"), (None, "분류 못 함"))
@@ -24,36 +24,59 @@ def parse_month(text) -> tuple[int, int] | None:
     return (year, month) if year in _YEARS and 1 <= month <= 12 else None
 
 
-def month_page(store, cfg, now, year, month, start_form) -> str:
-    """start_form(key, 이름 HTML) 은 마감을 누르면 시작하는 폼을 만든다."""
+def parse_day(text) -> date | None:
+    if not (len(text) == 10 and text.isascii() and text[4] == text[7] == "-"):
+        return None
+    try:
+        day = date.fromisoformat(text)
+    except ValueError:
+        return None
+    return day if day.year in _YEARS else None
+
+
+_DOTS = 4  # 날 칸에 찍는 점의 수. 넘으면 "+n"
+
+
+def month_page(store, cfg, now, year, month, selected, show_done, row, done_form) -> str:
+    """row(todo, 날) 은 목록 줄(<li>)을, done_form(켜짐) 은 "완료 보기" 폼을 만든다.
+
+    칸에는 날짜와 점만 둔다. 이름과 버튼은 선택한 날의 목록에만 나온다.
+    """
     deadlines = {}
     for todo in todos.list_todos(store, include_done=True, now=now):
         if todo.due is None or any(has_excluded_word(text, cfg.exclude_words)
                                    for text in (todo.title, todo.course)):
             continue
-        name = html.escape(todo.title)
-        entry = f"<s>{name}</s>" if todo.done else start_form(todo.key, name)
-        deadlines.setdefault(todo.due.date(), []).append((todo.done, entry))
-    confirmed = [row for row in store.routines()
-                 if row["answer"] == 1 and row["active"] and routine.allowed(store, cfg, row)]
+        if (todo.done or todo.submitted) and not show_done:
+            continue
+        deadlines.setdefault(todo.due.date(), []).append(todo)
+    confirmed = [r for r in store.routines()
+                 if r["answer"] == 1 and r["active"] and routine.allowed(store, cfg, r)]
 
-    def label(row):
-        return html.escape(routine.label(store, row["kind"], row["value"]))
+    def label(r):
+        return html.escape(routine.label(store, r["kind"], r["value"]))
+
+    def dot(todo):
+        if todo.done or todo.submitted:
+            kind = " done"
+        elif todo.due - now < timedelta(days=1):
+            kind = " urgent"
+        else:
+            kind = ""
+        return f'<i class="dot{kind}"></i>'
 
     def cell(day):
         if not day:
             return "<td></td>"
         current = date(year, month, day)
-        entries = [entry for _, entry in sorted(deadlines.get(current, ()), key=lambda e: e[0])]
-        entries += [label(row) for row in confirmed
-                    if row["unit"] == "weekly" and row["weekday"] == current.weekday()]
-        items = [f'<div class="entry">{entry}</div>' for entry in entries]
-        body = "".join(items[:_SHOWN])
-        if len(items) > _SHOWN:
-            body += (f"<details><summary>+{len(items) - _SHOWN}</summary>"
-                     f"{''.join(items[_SHOWN:])}</details>")
-        today = ' class="today"' if current == now.date() else ""
-        return f'<td data-day="{current}"{today}><span class="day">{day}</span>{body}</td>'
+        found = deadlines.get(current, [])
+        dots = "".join(dot(t) for t in found[:_DOTS])
+        if len(found) > _DOTS:
+            dots += f'<span class="more">+{len(found) - _DOTS}</span>'
+        marks = (' class="today"' if current == now.date() else "") + (
+            " data-selected" if current == selected else "")
+        return (f'<td data-day="{current}"{marks}><a class="daylink" href="/calendar/{current}">'
+                f'<span class="day">{day}</span><span class="pips">{dots}</span></a></td>')
 
     def link(step, arrow, name):
         y, m = divmod(year * 12 + month - 1 + step, 12)
@@ -64,12 +87,19 @@ def month_page(store, cfg, now, year, month, start_form) -> str:
     head = "".join(f"<th>{name}</th>" for name in WEEKDAYS)
     weeks = "".join(f"<tr>{''.join(map(cell, week))}</tr>"
                     for week in calendar.Calendar().monthdayscalendar(year, month))
-    everyday = " · ".join(f"{name}: {label(row)}" for unit, name in (
-        ("daily", "매일"), ("weekdays", "평일")) for row in confirmed if row["unit"] == unit)
+    everyday = " · ".join(f"{name}: {label(r)}" for unit, name in (
+        ("daily", "매일"), ("weekdays", "평일")) for r in confirmed if r["unit"] == unit)
+    lines = [row(todo, selected) for todo in sorted(
+        deadlines.get(selected, []), key=lambda t: (t.done or t.submitted, t.due))]
+    lines += [f'<li class="routine"><div class="info"><span class="title">{label(r)}</span>'
+              f'<span class="note">반복 일 · 매주</span></div></li>' for r in confirmed
+              if r["unit"] == "weekly" and r["weekday"] == selected.weekday()]
     return (f'<main><nav>{link(-1, "◀", "지난달")}<span>{year}년 {month}월</span>'
-            f'{link(1, "▶", "다음 달")}</nav>'
+            f'{link(1, "▶", "다음 달")}</nav>{done_form(show_done)}'
             f'<table class="month"><tr>{head}</tr>{weeks}</table>'
-            + (f'<p class="everyday">{everyday}</p>' if everyday else "") + "</main>")
+            + (f'<p class="everyday">{everyday}</p>' if everyday else "")
+            + f'<p class="sub">{selected.month}월 {selected.day}일</p>'
+            f'<ul class="daylist">{"".join(lines) or "<li>없음</li>"}</ul></main>')
 
 
 def _bar_list(kind, rows) -> str:

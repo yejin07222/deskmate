@@ -98,7 +98,18 @@ button.icon{width:100%;border:0;background:none;padding:2px}
 table.month{width:100%;table-layout:fixed}
 .month th,.month td{border:1px solid var(--line);padding:1px;vertical-align:top;
 overflow:hidden;font-size:11px}
-.month td{height:48px}
+.month td{height:auto}
+.daylink{display:block;color:inherit;text-decoration:none;padding:2px;min-height:30px}
+.pips{display:flex;flex-wrap:wrap;gap:2px;align-items:center;min-height:10px;margin-top:2px}
+.dot{display:inline-block;width:6px;height:6px;background:var(--button)}
+.dot.urgent{background:var(--urgent)}
+.dot.done{background:var(--border);opacity:.7}
+.today .dot{background:var(--button_text)}
+.today .dot.urgent{background:var(--urgent)}
+.today .dot.done{background:var(--border)}
+.more{font-size:10px}
+.month td[data-selected]{outline:2px solid var(--text);outline-offset:-2px}
+.daylist{list-style:none;margin:0;padding:0}
 .month form{display:block;margin:0}
 .month button,.entry{display:block;max-width:100%;white-space:nowrap;overflow:hidden;
 text-overflow:ellipsis;text-align:left}

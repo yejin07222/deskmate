@@ -5,7 +5,7 @@ import json
 import os
 import re
 import secrets
-from datetime import timedelta
+from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -108,9 +108,12 @@ class App:
                  "/screentime": self._screentime,
                  "/screentime/week": lambda: self._screentime(week=True)}
         if method == "GET" and path.startswith("/calendar/"):
-            month = views.parse_month(path.removeprefix("/calendar/"))
+            text = path.removeprefix("/calendar/")
+            month, day = views.parse_month(text), views.parse_day(text)
             if month:
                 return self._reply(200, self._calendar(*month))
+            if day:
+                return self._reply(200, self._calendar(day.year, day.month, day))
         if method == "GET" and path in pages:
             return self._reply(200, pages[path]())
         if method == "GET" and path == "/state":
@@ -136,7 +139,7 @@ class App:
                  "/fold": self._fold, "/rename": self._rename, "/delete": self._delete, "/goal": self._set_goal, "/theme": self._set_theme, "/routine/start": self._routine_start,
                  "/tab": self._tab, "/plan": self._plan_reply,
                  "/weekly": self._weekly_close,
-                 "/mini/top": self._mini_top, "/plan/edit": self._plan_edit}
+                 "/mini/top": self._mini_top, "/calendar/done": self._calendar_done, "/plan/edit": self._plan_edit}
         if method != "POST" or path not in posts:
             return self._reply(404, "없음")
 
@@ -166,7 +169,8 @@ class App:
                     "/miniicon", "/miniicon/reset") or fields.get("back") == "settings":
             back = "/settings"
         where = fields.get("back", "")
-        if where.startswith("calendar/") and views.parse_month(where.removeprefix("calendar/")):
+        shown = where.removeprefix("calendar/")
+        if where.startswith("calendar/") and (views.parse_month(shown) or views.parse_day(shown)):
             back = f"/{where}"
         return refused or (303, {**_HEADERS, "Location": back}, b"")
 
@@ -357,16 +361,41 @@ class App:
             text = self._document(f'<p>{html.escape(text)}</p><a href="/">새로고침</a>')
         return status, dict(_HEADERS), text.encode("utf-8")
 
-    def _calendar(self, year=None, month=None):
+    def _calendar(self, year=None, month=None, selected=None):
         now = self.clock.now()
         year, month = (year, month) if year else (now.year, now.month)
+        if selected is None:  # 처음엔 오늘, 다른 달이면 1일
+            selected = now.date() if (year, month) == (now.year, now.month) else date(year, month, 1)
+        show_done = self.store.get_setting("cal_done", "1") != "0"
+        back = f"calendar/{selected}"
 
-        def start_form(key, name):
-            return self._form("/start", name, style="link", key=key,
-                              back=f"calendar/{year:04d}-{month:02d}")
+        def row(todo, day):
+            finished = todo.done or todo.submitted
+            days = (todo.due.date() - now.date()).days
+            left = "D-day" if days == 0 else f"D-{days}" if days > 0 else f"D+{-days}"
+            urgent = ' class="urgent"' if not finished and todo.due - now < timedelta(days=1) else ""
+            notes = [f"<span{urgent}>{left}</span>"]
+            if todo.course:
+                notes.append(html.escape(short_course(todo.course)))
+            button = "" if finished else self._form("/start", "시작", style="go", key=todo.key,
+                                                   back=back)
+            return (f'<li class="todo{" done" if finished else ""}"><div class="info">'
+                    f'<span class="title">{html.escape(todo.title)}</span>'
+                    f'<span class="note">{" · ".join(notes)}</span></div>{button}</li>')
 
-        return self._document(views.month_page(self.store, self.cfg, now, year, month, start_form)
+        def done_form(on):
+            return (f'<p class="sub">완료 보기: {"켜짐" if on else "꺼짐"}</p>'
+                    + self._form("/calendar/done", "끄기" if on else "켜기",
+                                 on="0" if on else "1", back=back))
+
+        return self._document(views.month_page(self.store, self.cfg, now, year, month, selected,
+                                               show_done, row, done_form)
                               + self._footer("calendar"))
+
+    def _calendar_done(self, path, fields, now):
+        if fields.get("on") not in ("0", "1"):
+            return self._reply(400, "켜기 또는 끄기만 받아요")
+        self.store.set_setting("cal_done", fields["on"])
 
     def _screentime(self, week=False):
         return self._document(views.screen_page(self.store, self.cfg, self.clock.now(), week)
