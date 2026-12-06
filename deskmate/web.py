@@ -1129,9 +1129,14 @@ class App:
             ("/decisions", "결정 기록"), ("/label", "정답 붙이기"),
             ("/help/hotkeys", "단축키 안내"), ("/help/records", "무엇을 기록하나요"),
             ("/help/about", "DeskMate 정보")))
+        def group(name):
+            return f'<div class="group">{name}</div>'
+
         return self._sub_page("설정", (
-            f"{self._levels(open_=True)}{themes}{self._view_forms()}{self._mini_forms()}{self._app_icon_forms()}<h3>기록</h3>{pause}"
-            f"{self._routines()}{self._learned()}<h3>설정 파일</h3>{self._form('/config', '설정 파일 열기')}"
+            f"{group('관리')}{self._levels(open_=True)}{pause}{self._routines()}"
+            f"{group('보기')}{themes}{self._view_forms()}{self._mini_forms()}"
+            f"{group('아이콘')}{self._app_icon_forms()}"
+            f"{group('기타')}{self._learned()}<h3>설정 파일</h3>{self._form('/config', '설정 파일 열기')}"
             f'<h3>연결 상태</h3><p>LMS: {lms}</p><p>로컬 AI: {ai}</p><ul>{links}</ul>'
             '<p><a class="danger" href="/wipe">기록 전부 지우기</a></p>'), back="/")
 
