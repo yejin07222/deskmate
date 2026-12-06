@@ -219,7 +219,7 @@ def test_pause(app, store):
 
     assert post(app, "/pause", on="1", token="x") == 403
     assert post(app, "/pause", on="1") == 303 and control.is_paused(store)
-    assert "다시 기록" in page(app, "/settings") and "일시정지" in top(page(app))
+    assert 'aria-checked="false"><span class="name">기록</span>' in page(app, "/settings") and "일시정지" in top(page(app))
     assert post(app, "/pause", on="0") == 303 and not control.is_paused(store)
 
 

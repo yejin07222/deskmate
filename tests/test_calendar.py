@@ -24,6 +24,10 @@ def cell(text, day):
     return re.search(rf'<td data-day="{day}"[^>]*>(.*?)</td>', text, re.S)[1]
 
 
+def switch_of(text):
+    return re.search(r'<button class="switch[^>]*><span class="name">완료 보기</span>', text)[0]
+
+
 def is_selected(text, day):
     return bool(re.search(rf'<td data-day="{day}"[^>]*data-pick', text))
 
@@ -110,14 +114,14 @@ def test_done_view(app, store, clock):
     done = add(store, "가짜 끝낸 일", "2026-12-09T23:59")
     todos.set_done(store, done, True, clock.now())
     text = get(app, "/calendar/2026-12-09")
-    assert "완료 보기: 켜짐" in text and 'class="dot done' in cell(text, "2026-12-09")
+    assert 'aria-checked="true"' in switch_of(text) and 'class="dot done' in cell(text, "2026-12-09")
     row = re.search(r'<li class="todo done">.*?</li>', daylist(text), re.S)[0]
     assert "가짜 끝낸 일" in row and 'action="/start"' not in row
     assert post(app, "/calendar/done", on="0", back="calendar/2026-12-09") == 303
     text = get(app, "/calendar/2026-12-09")
-    assert "완료 보기: 꺼짐" in text and "dot" not in cell(text, "2026-12-09")
-    assert "가짜 끝낸 일" not in text and get(app).count("완료 보기: 꺼짐") == 1
-    assert post(app, "/calendar/done", on="1") == 303 and "완료 보기: 켜짐" in get(app)
+    assert 'aria-checked="false"' in switch_of(text) and "dot" not in cell(text, "2026-12-09")
+    assert "가짜 끝낸 일" not in text and 'aria-checked="false"' in switch_of(get(app))
+    assert post(app, "/calendar/done", on="1") == 303 and 'aria-checked="true"' in switch_of(get(app))
     assert post(app, "/calendar/done", on="x") == 400
 
 

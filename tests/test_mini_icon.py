@@ -4,6 +4,7 @@
 mini.icon_path(store), mini.load_pos(폴더)/save_pos(폴더, (x, y)), mini.on_top(store),
 mini.start(run=, pid=, python=), POST /mini/top (on=0|1).
 """
+import re
 from pathlib import Path
 
 import pytest
@@ -67,7 +68,7 @@ def test_on_top_setting(app, store):
     assert mini.on_top(store) is True
     assert post(app, "/mini/top", on="0") == 303 and mini.on_top(store) is False
     text = request(app, "GET", "/settings")[2].decode("utf-8")
-    assert "미니 아이콘 항상 맨 앞에" in text and "꺼짐" in text
+    assert re.search(r'role="switch" aria-checked="false"><span class="name">미니 아이콘 항상 맨 앞에', text)
     assert post(app, "/mini/top", on="1") == 303 and mini.on_top(store) is True
     assert post(app, "/mini/top", on="x") == 400
 
