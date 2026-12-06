@@ -33,7 +33,7 @@ _BUTTONS = (("start", "지금 시작"), ("later", "30분 뒤에"), ("rest", "지
             ("study", "이건 공부 중이야"), ("stop", "오늘은 그만"))
 _ASK_BUTTONS = (("yes", "맞다"), ("no", "아니다"))
 _LEVELS = dict(zip(decide.LEVELS, ("조용히", "보통", "빡빡하게")))
-_FIRST_TIME = "처음이라 열 게 없어요. 이제부터 기억할게요"
+_FIRST_TIME = "열 창 없음 · 이번부터 기억"
 _GROUPS = (("today", "오늘"), ("week", "이번 주"), ("long", "길게 하는 일"))
 _UNITS = {"daily": "매일", "weekdays": "평일"}
 _HEADERS = {
@@ -254,7 +254,7 @@ class App:
                   for r in self.store.web_tabs(key) if r["url"]}
         names = [self._item_name(*item, titles) for item, _ in known if item in there]
         names = ", ".join(name for name in names if name)
-        return f". 열려 있음: {names}" if names else ""
+        return f" · 열려 있음: {names}" if names else ""
 
     def _opened(self, title, number, known) -> str:
         ours = [i for i in self.store.launch_items(number) if i["set"] == "ours"]
@@ -264,18 +264,17 @@ class App:
         opened = ", ".join(f"{name} {n}개" for name, n in counts if n)
         failed = len(ours) - len(kinds)
         if opened:
-            text = f"{title} 시작! {opened}를 열었어요"
+            text = f"{title} 시작 · 열음: {opened}"
         elif failed:
-            text = f"{title} 시작!"
+            text = f"{title} 시작"
         elif known:
-            text = f"{title} 시작! 필요한 건 이미 열려 있어요"
+            text = f"{title} 시작 · 이미 열려 있음"
         else:
             text = _FIRST_TIME
         if failed:
-            text += (f". {failed}개는 열지 못했어요 (파일이 옮겨졌거나 연결 프로그램이 "
-                     "없을 수 있어요)")
+            text += f" · 못 연 것 {failed}개"
         if control.is_paused(self.store):
-            text += ". 기록이 일시정지 중이라 시간은 기록되지 않아요"
+            text += " · 일시정지 중, 시간 기록 안 함"
         return text
 
     def _finish(self, path, fields, now):
@@ -1029,8 +1028,8 @@ class App:
             return self._reply(404, "오늘 열 수 있는 반복 일이 아니에요.")
         opened = launcher.open_one(self.store, self.cfg, row["kind"], row["value"],
                                    self.list_windows(), self.opener)
-        self._notice = (f"{row['value']} 열었어요" if opened
-                        else f"{row['value']}: 이미 열려 있거나 열 수 없어요")
+        self._notice = (f"{row['value']} 열음" if opened
+                        else f"{row['value']}: 열려 있거나 못 엶")
 
     def _page(self):
         tab = self._selected_tab()
@@ -1102,7 +1101,7 @@ class App:
         if fields.get("confirm") != "1":
             return self._reply(400, "확인이 필요해요")
         self.store.wipe_all()
-        self._notice = "기록을 전부 지웠어요"
+        self._notice = "기록 전부 지움"
 
     def _sub_page(self, title, body, back="/settings"):
         return self._document(f'<main><p><a href="{back}">← 돌아가기</a></p>'
