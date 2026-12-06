@@ -26,7 +26,7 @@ _SECTION = re.compile(r"\s*-\s*\d+\s*분반\s*$")
 _PAREN = re.compile(r"\s*[(（]((?:[^()（）]|[(（][^()（）]*[)）])*)[)）]")
 _HANGUL = re.compile(r"[ᄀ-ᇿ㄰-㆏가-힣一-鿿]")
 MAX_BODY = 4096
-_UPLOADS = ("/icon", "/appicon")
+_UPLOADS = ("/icon", "/appicon", "/miniicon")
 _MAX_UPLOAD_BODY = images.MAX_FILE + 65536
 QUICK_TITLE = "그냥 공부"
 _BUTTONS = (("start", "지금 시작"), ("later", "30분 뒤에"), ("rest", "지금은 쉴래"),
@@ -123,6 +123,7 @@ class App:
         if method == "GET" and path.startswith("/icon/"):
             return self._icon(path.removeprefix("/icon/").partition("?")[0])
         posts = {"/appicon": self._set_app_icon, "/appicon/reset": self._reset_app_icon,
+                 "/miniicon": self._set_mini_icon, "/miniicon/reset": self._reset_mini_icon,
                  "/view": self._view, "/icon": self._set_icon, "/icon/reset": self._reset_icon,
                  "/start": self._open, "/resume": self._open, "/react": self._react,
                  "/level": self._level, "/routine": self._routine, "/routine/mode": self._routine_mode,
@@ -161,7 +162,8 @@ class App:
             self.store.add_event(self.clock.now(), "web_error", type(e).__name__)
             return self._reply(500, f"처리하지 못했어요 (오류: {type(e).__name__})")
         back = "/label" if path.startswith("/label") else "/"
-        if path in ("/pause", "/config", "/theme", "/view", "/mini/top", "/appicon", "/appicon/reset") or fields.get("back") == "settings":
+        if path in ("/pause", "/config", "/theme", "/view", "/mini/top", "/appicon", "/appicon/reset",
+                    "/miniicon", "/miniicon/reset") or fields.get("back") == "settings":
             back = "/settings"
         where = fields.get("back", "")
         if where.startswith("calendar/") and views.parse_month(where.removeprefix("calendar/")):
@@ -383,6 +385,15 @@ class App:
             images.save_app(self.store.icons_dir, fields.get("file", b""))
         except ValueError:
             return self._reply(400, "png나 jpg 그림만 받아요.")
+
+    def _set_mini_icon(self, path, fields, now):
+        try:
+            images.save_mini(self.store.icons_dir, fields.get("file", b""))
+        except ValueError:
+            return self._reply(400, "png나 jpg 그림만 받아요.")
+
+    def _reset_mini_icon(self, path, fields, now):
+        images.remove_mini(self.store.icons_dir)
 
     def _reset_app_icon(self, path, fields, now):
         images.remove_app(self.store.icons_dir)
@@ -1083,13 +1094,17 @@ class App:
                           for name, label in (("list", "목록"), ("icon", "아이콘")))
         return f"<h3>보기 방식: {'아이콘' if self._icons() else '목록'}</h3>{buttons}"
 
-    def _app_icon_forms(self) -> str:
-        return ('<h3>DeskMate 아이콘</h3>'
-                '<form method="post" action="/appicon" enctype="multipart/form-data">'
+    def _icon_section(self, title, route, label) -> str:
+        return (f"<h3>{title}</h3>"
+                f'<form method="post" action="{route}" enctype="multipart/form-data">'
                 f'<input type="hidden" name="token" value="{self.token}">'
                 '<input type="file" name="file" accept=".png,.jpg,.jpeg" required '
-                'aria-label="DeskMate 아이콘 사진"><button>아이콘 바꾸기</button></form>'
-                + self._form("/appicon/reset", "기본으로 되돌리기"))
+                f'aria-label="{label} 사진"><button>바꾸기</button></form>'
+                + self._form(f"{route}/reset", "기본으로 되돌리기"))
+
+    def _app_icon_forms(self) -> str:
+        return (self._icon_section("트레이 아이콘", "/appicon", "트레이 아이콘")
+                + self._icon_section("미니 아이콘", "/miniicon", "미니 아이콘"))
 
     def _wipe_page(self):
         return self._sub_page("기록 전부 지우기", (

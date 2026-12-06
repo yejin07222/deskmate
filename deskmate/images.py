@@ -97,6 +97,31 @@ def save_app(folder, data):
                       append_images=sizes[1:])
 
 
+MINI_SIZE = 56
+
+
+def mini_path(folder, state):
+    return folder / f"mini_{state}.png"
+
+
+def save_mini(folder, data):
+    """미니 아이콘: 56px png. 투명한 부분을 지키고, 상태마다 오른쪽 아래에 점을 그린다."""
+    photo = square(data)
+    # 곱한 알파로 줄여야 투명한 가장자리에 색이 번지지 않는다.
+    small = photo.convert("RGBa").resize((MINI_SIZE, MINI_SIZE), Image.LANCZOS).convert("RGBA")
+    folder.mkdir(parents=True, exist_ok=True)
+    start = MINI_SIZE * 10 // 16
+    for state, color in DOTS.items():
+        image = small.copy()
+        ImageDraw.Draw(image).ellipse((start, start, MINI_SIZE - 1, MINI_SIZE - 1), fill=color)
+        image.save(mini_path(folder, state), "PNG")
+
+
+def remove_mini(folder):
+    for state in DOTS:
+        mini_path(folder, state).unlink(missing_ok=True)
+
+
 def remove_app(folder):
     for state in DOTS:
         app_path(folder, state).unlink(missing_ok=True)

@@ -14,6 +14,7 @@ from .store import from_text
 
 TITLE = "DeskMate 미니"
 SIZE = 56
+KEY = (1, 2, 3)  # 창에서 투명하게 빼는 색
 POLL_MS = 500
 DRAG_PX = 3
 _FILE = "mini.json"
@@ -78,9 +79,24 @@ def label_text(store, now) -> str:
     return ask_line(store, now) or timer_text(store, now)
 
 
+def flatten(image):
+    """창에 올릴 그림: 절반 미만으로 투명한 곳은 KEY 로 비우고, 나머지는 색 그대로 불투명하게."""
+    from PIL import Image
+
+    rgba = image.convert("RGBA")
+    flat = Image.new("RGB", rgba.size, KEY)
+    raw = rgba.tobytes()
+    flat.putdata([(raw[i], raw[i + 1], raw[i + 2]) if raw[i + 3] >= 128 else KEY
+                  for i in range(0, len(raw), 4)])
+    return flat
+
+
 def icon_path(store) -> Path:
-    """내가 고른 아이콘(상태 점이 들어 있다). 없으면 기본 트레이 아이콘."""
+    """미니 아이콘으로 고른 그림, 없으면 내가 고른 트레이 아이콘, 없으면 기본 아이콘."""
     name = state(store)
+    own = images.mini_path(store.icons_dir, name)
+    if own.is_file():
+        return own
     custom = images.app_path(store.icons_dir, name)
     return custom if custom.is_file() else _DEFAULTS / f"tray_{'rec' if name == 'rec' else name}_32.png"
 
@@ -150,10 +166,10 @@ def _run(parent) -> int:
     root = tkinter.Tk()
     root.title(TITLE)
     root.overrideredirect(True)
-    key = "#010203"
+    key = "#%02x%02x%02x" % KEY
     root.configure(bg=key)
     root.attributes("-transparentcolor", key)
-    size = round(SIZE * root.winfo_fpixels("1i") / 96)
+    size = SIZE  # 화면 배율로 키우지 않는다
     picture = tkinter.Label(root, bg=key, bd=0)
     picture.pack()
     number = tkinter.Label(root, bg=BADGE_COLOR, fg="#fcfdfc", bd=0, padx=4,
@@ -172,8 +188,10 @@ def _run(parent) -> int:
         stamp = (path, path.stat().st_mtime if path.exists() else 0)
         if stamp != current:
             with Image.open(path) as image:
-                photo = ImageTk.PhotoImage(image.convert("RGBA").resize((size, size),
-                                                                       Image.LANCZOS))
+                rgba = image.convert("RGBA")
+                if rgba.size != (size, size):
+                    rgba = rgba.convert("RGBa").resize((size, size), Image.LANCZOS).convert("RGBA")
+                photo = ImageTk.PhotoImage(flatten(rgba))
             picture.configure(image=photo)
             current = stamp
         text = label_text(store, clock.now())
