@@ -74,7 +74,7 @@ def month_page(store, cfg, now, year, month, selected, show_done, row, done_form
         if len(found) > _DOTS:
             dots += f'<span class="more">+{len(found) - _DOTS}</span>'
         marks = (' class="today"' if current == now.date() else "") + (
-            " data-selected" if current == selected else "")
+            " data-pick" if current == selected else "")
         return (f'<td data-day="{current}"{marks}><a class="daylink" href="/calendar/{current}">'
                 f'<span class="day">{day}</span><span class="pips">{dots}</span></a></td>')
 

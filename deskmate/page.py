@@ -108,7 +108,7 @@ overflow:hidden;font-size:11px}
 .today .dot.urgent{background:var(--urgent)}
 .today .dot.done{background:var(--border)}
 .more{font-size:10px}
-.month td[data-selected]{outline:2px solid var(--text);outline-offset:-2px}
+.month td[data-pick]{outline:2px solid var(--text);outline-offset:-2px}
 .daylist{list-style:none;margin:0;padding:0}
 .month form{display:block;margin:0}
 .month button,.entry{display:block;max-width:100%;white-space:nowrap;overflow:hidden;
