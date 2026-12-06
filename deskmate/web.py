@@ -135,7 +135,7 @@ class App:
                  "/fold": self._fold, "/rename": self._rename, "/delete": self._delete, "/goal": self._set_goal, "/theme": self._set_theme, "/routine/start": self._routine_start,
                  "/tab": self._tab, "/plan": self._plan_reply,
                  "/weekly": self._weekly_close,
-                 "/mini/top": self._mini_top}
+                 "/mini/top": self._mini_top, "/plan/edit": self._plan_edit}
         if method != "POST" or path not in posts:
             return self._reply(404, "없음")
 
@@ -877,6 +877,39 @@ class App:
         return (f'<div class="weekly"><p class="sub">이번 주에 배운 것</p><ul>{lines}</ul>'
                 + self._form("/weekly", "닫기") + "</div>")
 
+    def _plan_edit(self, path, fields, now):
+        code = plan.change(self.store, self.cfg, now, self._todos(), fields.get("op", ""), fields)
+        if code != 200:
+            return self._reply(code, {400: "고칠 수 없는 값", 404: "목록에 없는 할 일",
+                                      409: "지금은 고칠 수 없어요"}[code])
+
+    def _plan_editor(self, saved):
+        """고치는 중: 줄마다 ↑ ↓ ✕, 길이, 시작 시각. 아래에 [+ 넣기]."""
+        rows = []
+        for index, item in enumerate(saved["items"]):
+            if item["kind"] != "todo":
+                rows.append(f"<li>{html.escape(item['text'])}</li>")
+                continue
+            moves = "".join(self._form("/plan/edit", label, op=op, index=index)
+                            for op, label in (("up", "↑"), ("down", "↓"), ("remove", "✕")))
+            options = "".join(
+                f'<option value="{n}"{" selected" if n == item["minutes"] else ""}>'
+                f"{totals.duration(n * 60)}</option>" for n in plan.LENGTHS)
+            length = self._form("/plan/edit", "길이", f'<select name="value">{options}</select> ',
+                                op="length", index=index)
+            clock = "" if item["start"] is None else f"{item['start'] // 60:02d}:{item['start'] % 60:02d}"
+            start = self._form("/plan/edit", "시각",
+                               f'<input name="value" value="{clock}" size="5" placeholder="HH:MM"> ',
+                               op="start", index=index)
+            rows.append(f"<li>{html.escape(item['text'])}{moves}{length}{start}</li>")
+        taken = {i["key"] for i in saved["items"]}
+        choices = "".join(f'<option value="{html.escape(t.key)}">{html.escape(t.title)}</option>'
+                          for t in self._todos() if not t.done and t.key not in taken)
+        add = (self._form("/plan/edit", "+ 넣기", f'<select name="key">{choices}</select> ', op="add")
+               if choices else "<p>+ 넣기: 넣을 할 일 없음</p>")
+        return (f'<p class="sub">오늘 계획 고치기</p><ul class="plan">{"".join(rows)}</ul>{add}'
+                + self._form("/plan", "이대로 하기", action="accept"))
+
     def _plan_reply(self, path, fields, now):
         if not plan.respond(self.store, now, fields.get("action", "")):
             return self._reply(409, "지금 답할 수 있는 계획이 없어요.")
@@ -896,13 +929,17 @@ class App:
                              + self._form("/start", "지금 시작", key=item["key"]))
         lines = "".join(
             f"<li>{html.escape(i['text'])} {self._why(i['why'])}</li>" for i in saved["items"])
-        if saved["state"] == "shown":
+        if saved["state"] == "editing":
+            parts.append(self._plan_editor(saved))
+        elif saved["state"] == "shown":
             parts.append(f'<p class="sub">오늘 계획</p><ul class="plan">{lines}</ul>'
                          + self._form("/plan", "이대로 하기", action="accept")
+                         + self._form("/plan", "고치기", action="edit")
                          + self._form("/plan", "닫기", action="close"))
         else:
             parts.append(f'<details class="plan"><summary>오늘 계획</summary>'
-                         f'<ul class="plan">{lines}</ul></details>')
+                         f'<ul class="plan">{lines}</ul>'
+                         + self._form("/plan", "고치기", action="edit") + "</details>")
         return "".join(parts)
 
     def _fold(self, path, fields, now):

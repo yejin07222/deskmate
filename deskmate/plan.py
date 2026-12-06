@@ -1,6 +1,7 @@
 """오늘 계획 (PLAN.md ⑤-1). 규칙으로만 만든다. 저장소는 읽기만 한다."""
 import json
 import math
+import re
 from datetime import timedelta
 
 from . import decide, goal, routine, totals
@@ -140,6 +141,93 @@ def _note(store, now, action, reason):
     store.add_decision(now, json.dumps({"plan": str(now.date())}), action, reason, None)
 
 
+def _text(item) -> str:
+    if item["kind"] != "todo":
+        return item["text"]
+    length = totals.duration(item["minutes"] * 60)
+    when = _clock(item["start"]) if item["start"] is not None else "자리 없음"
+    return f"{when} {item['title']} {length}"
+
+
+LENGTHS = tuple(range(30, 241, 30))
+_TIME = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
+
+
+def reflow(cfg, now, items) -> list[dict]:
+    """순서대로 수업·반복 일·직접 정한 줄을 피해 가장 이른 빈 곳에 놓는다. 시각 순으로 돌려준다."""
+    todos = [i for i in items if i["kind"] == "todo"]
+    others = [i for i in items if i["kind"] != "todo"]
+    pinned = [i for i in todos if i.get("pinned") and i["start"] is not None]
+    busy = (list(decide._classes(cfg, now))
+            + [(i["start"], i["start"] + max(i["minutes"], 10)) for i in others]
+            + [(i["start"], i["start"] + i["minutes"]) for i in pinned])
+    spans, cursor = _free_spans(cfg, now, busy), 0
+    for item in todos:
+        if any(item is fixed for fixed in pinned):
+            continue
+        item["start"] = None
+        for span in spans:
+            start = max(span[0], cursor)
+            if span[1] - start >= item["minutes"]:
+                item["start"], cursor = start, start + item["minutes"] + GAP_MIN
+                break
+    for item in todos:
+        item["text"] = _text(item)
+    order = {id(i): n for n, i in enumerate(items)}
+    return sorted(items, key=lambda i: (i["start"] is None, i["start"] or 0, order[id(i)]))
+
+
+def change(store, cfg, now, todos, op, form) -> int:
+    """고치는 중인 계획을 바꾼다. 200, 또는 400·404·409."""
+    saved = store.day_plan(str(now.date()))
+    if not saved or saved["state"] != "editing":
+        return 409
+    items = saved["items"]
+    before = {i["key"]: i["start"] for i in items}
+    try:
+        index = int(form.get("index", "-1"))
+    except ValueError:
+        return 400
+    target = items[index] if 0 <= index < len(items) and items[index]["kind"] == "todo" else None
+    if op == "add":
+        known = {t.key: t for t in todos}
+        key = form.get("key", "")
+        if key not in known:
+            return 404
+        if any(i["key"] == key for i in items):
+            return 409
+        items.append({"start": None, "minutes": DEFAULT_MIN, "kind": "todo", "key": key,
+                      "title": known[key].title, "why": "직접 넣음", "text": ""})
+    elif op not in ("up", "down", "remove", "length", "start") or target is None:
+        return 400
+    elif op in ("up", "down"):
+        order = [i for i in items if i["kind"] == "todo"]
+        here = order.index(target)
+        there = here + (-1 if op == "up" else 1)
+        if 0 <= there < len(order):
+            order[here], order[there] = order[there], order[here]
+            order[here]["pinned"] = order[there]["pinned"] = False
+            items = order + [i for i in items if i["kind"] != "todo"]
+    elif op == "remove":
+        items.remove(target)
+    elif op == "length":
+        if not form.get("value", "").isdigit() or int(form["value"]) not in LENGTHS:
+            return 400
+        target["minutes"], target["pinned"] = int(form["value"]), False
+    else:  # start
+        match = _TIME.fullmatch(form.get("value", "").strip())
+        if not match:
+            return 400
+        target["start"], target["pinned"] = int(match[1]) * 60 + int(match[2]), True
+    items = reflow(cfg, now, items)
+    for item in items:  # 시각이 바뀐 줄은 알림과 결과를 새로 센다
+        if before.get(item["key"]) != item["start"]:
+            item.pop("alerted", None)
+            item.pop("result", None)
+    store.save_day_plan(saved["day"], saved["version"], "editing", items)
+    return 200
+
+
 def show(store, cfg, now, todos) -> dict | None:
     """위 칸에 보일 오늘 계획. 닫았거나 보일 것이 없으면 None."""
     day = str(now.date())
@@ -147,22 +235,34 @@ def show(store, cfg, now, todos) -> dict | None:
     if saved and saved["state"] == "closed":
         return None
     ended = classes_ended(cfg, now)
-    if saved and (saved["state"] == "accepted" or saved["version"] == ended):
+    if saved and (saved["state"] in ("accepted", "editing") or saved["version"] == ended):
         return saved
     items = build(store, cfg, now, todos)
     if not items:
         return None
+    store.add_plan_version(day, "auto", items, now)
     return store.save_day_plan(day, ended, "shown", items)
 
 
 def respond(store, now, action) -> bool:
-    saved = store.day_plan(str(now.date()))
-    if not saved or saved["state"] != "shown" or action not in ("accept", "close"):
+    """[이대로 하기] accept, [닫기] close, [고치기] edit. 지금 상태에서 할 수 없으면 False."""
+    day = str(now.date())
+    saved = store.day_plan(day)
+    allowed = {"accept": ("shown", "editing"), "close": ("shown",), "edit": ("shown", "accepted")}
+    if not saved or action not in allowed or saved["state"] not in allowed[action]:
         return False
-    state = "accepted" if action == "accept" else "closed"
-    store.save_day_plan(saved["day"], saved["version"], state, saved["items"])
-    count = sum(i["kind"] == "todo" for i in saved["items"])
-    _note(store, now, "plan", f"계획 {'수락' if action == 'accept' else '닫음'}: 할 일 {count}개")
+    items = saved["items"]
+    count = sum(i["kind"] == "todo" for i in items)
+    state = {"accept": "accepted", "close": "closed", "edit": "editing"}[action]
+    store.save_day_plan(day, saved["version"], state, items)
+    if action == "accept" and saved["state"] == "editing":
+        first = [v for v in store.plan_versions(day) if v["source"] == "auto"][-1]["items"]
+        store.add_plan_version(day, "user", items, now)
+        _note(store, now, "plan", f"계획 고침 확정: 처음 {sum(i['kind'] == 'todo' for i in first)}개 "
+                                  f"→ 고친 뒤 {count}개")
+    else:
+        label = {"accept": "수락", "close": "닫음", "edit": "고치기 시작"}[action]
+        _note(store, now, "plan", f"계획 {label}: 할 일 {count}개")
     return True
 
 
@@ -173,7 +273,7 @@ def due_alerts(store, cfg, now, current) -> list[dict]:
         return []
     minute, found = now.hour * 60 + now.minute, []
     for item in saved["items"]:
-        if (item["kind"] != "todo" or item.get("alerted")
+        if (item["kind"] != "todo" or item.get("alerted") or item["start"] is None
                 or not 0 <= minute - item["start"] < ALERT_WINDOW_MIN):
             continue
         item["alerted"] = "skip" if item["key"] == current or decide.in_class(now, cfg) else "sent"
@@ -194,7 +294,7 @@ def record_results(store, cfg, now):
         return
     minute, changed = now.hour * 60 + now.minute, False
     for item in saved["items"]:
-        if item["kind"] != "todo" or item.get("result") is not None:
+        if item["kind"] != "todo" or item.get("result") is not None or item["start"] is None:
             continue
         end = item["start"] + item["minutes"]
         if minute < end:

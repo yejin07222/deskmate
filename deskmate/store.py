@@ -79,6 +79,9 @@ CREATE TABLE IF NOT EXISTS routines(
 CREATE TABLE IF NOT EXISTS routine_auto(routine_id INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS day_plans(
     day TEXT PRIMARY KEY, version INTEGER NOT NULL, state TEXT NOT NULL, items TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS plan_versions(
+    day TEXT NOT NULL, seq INTEGER NOT NULL, ts TEXT NOT NULL, source TEXT NOT NULL,
+    items TEXT NOT NULL, PRIMARY KEY(day, seq));
 CREATE TABLE IF NOT EXISTS similar_asks(
     todo_key TEXT PRIMARY KEY, source_key TEXT NOT NULL, asked_ts TEXT NOT NULL,
     items TEXT NOT NULL, answer INTEGER, answered_ts TEXT);
@@ -112,7 +115,7 @@ TABLES = ("records", "audio", "events", "state", "idle_questions", "activity", "
           "launches", "launch_items", "resume_offers", "web_tabs",
           "decisions", "suggestions", "routines",
           "judgments", "companions", "llm_calls", "title_answers", "title_cache", "reviews",
-          "labels", "eval_answers", "env_removed", "similar_asks", "routine_auto", "day_plans")
+          "labels", "eval_answers", "env_removed", "similar_asks", "routine_auto", "day_plans", "plan_versions")
 # 앞뒤나 LLM 으로 정한 틱은 작업 환경(20)에 쓰지 않는다.
 _NOT_GUESSED = ("ts NOT IN (SELECT ts FROM judgments WHERE source IN ('llm', 'neighbor'))")
 # 할 일과 LMS 내용. 기본 wipe 는 남기고 wipe --all 만 지운다.
@@ -630,6 +633,19 @@ class Store:
     def day_plan(self, day) -> dict | None:
         rows = self._rows("SELECT * FROM day_plans WHERE day = ?", (day,))
         return {**rows[0], "items": json.loads(rows[0]["items"])} if rows else None
+
+    def add_plan_version(self, day, source, items, now):
+        """source: auto(DeskMate가 짠 것) | user(내가 확정한 것)."""
+        with self._lock, self._db:
+            seq = self._db.execute("SELECT COUNT(*) FROM plan_versions WHERE day = ?",
+                                   (day,)).fetchone()[0]
+            self._db.execute("INSERT INTO plan_versions VALUES (?, ?, ?, ?, ?)",
+                             (day, seq, to_text(now), source,
+                              json.dumps(items, ensure_ascii=False)))
+
+    def plan_versions(self, day) -> list[dict]:
+        return [{**r, "items": json.loads(r["items"])} for r in self._rows(
+            "SELECT * FROM plan_versions WHERE day = ? ORDER BY seq", (day,))]
 
     def save_day_plan(self, day, version, state, items) -> dict:
         with self._lock, self._db:
