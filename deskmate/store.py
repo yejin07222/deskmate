@@ -82,6 +82,7 @@ CREATE TABLE IF NOT EXISTS day_plans(
 CREATE TABLE IF NOT EXISTS plan_versions(
     day TEXT NOT NULL, seq INTEGER NOT NULL, ts TEXT NOT NULL, source TEXT NOT NULL,
     items TEXT NOT NULL, PRIMARY KEY(day, seq));
+CREATE TABLE IF NOT EXISTS launch_cancelled(launch_id INTEGER PRIMARY KEY, ts TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS similar_asks(
     todo_key TEXT PRIMARY KEY, source_key TEXT NOT NULL, asked_ts TEXT NOT NULL,
     items TEXT NOT NULL, answer INTEGER, answered_ts TEXT);
@@ -115,7 +116,8 @@ TABLES = ("records", "audio", "events", "state", "idle_questions", "activity", "
           "launches", "launch_items", "resume_offers", "web_tabs",
           "decisions", "suggestions", "routines",
           "judgments", "companions", "llm_calls", "title_answers", "title_cache", "reviews",
-          "labels", "eval_answers", "env_removed", "similar_asks", "routine_auto", "day_plans", "plan_versions")
+          "labels", "eval_answers", "env_removed", "similar_asks", "routine_auto", "day_plans", "plan_versions",
+          "launch_cancelled")
 # 앞뒤나 LLM 으로 정한 틱은 작업 환경(20)에 쓰지 않는다.
 _NOT_GUESSED = ("ts NOT IN (SELECT ts FROM judgments WHERE source IN ('llm', 'neighbor'))")
 # 할 일과 LMS 내용. 기본 wipe 는 남기고 wipe --all 만 지운다.
@@ -415,7 +417,24 @@ class Store:
         return number
 
     def launches(self) -> list[dict]:
-        return self._rows("SELECT * FROM launches ORDER BY id")
+        """열기 기록. 취소한 시작은 없던 일이라 돌려주지 않는다."""
+        return self._rows("SELECT * FROM launches WHERE id NOT IN "
+                          "(SELECT launch_id FROM launch_cancelled) ORDER BY id")
+
+    def cancel_start(self, todo_key, since, now):
+        """since 이후의 시작을 없던 일로: 열기 기록을 빼고, 그 뒤의 분류와 학습을 지운다."""
+        since_text = to_text(since)
+        with self._lock, self._db:
+            self._db.execute(
+                "INSERT OR IGNORE INTO launch_cancelled SELECT id, ? FROM launches "
+                "WHERE todo_key = ? AND ts >= ? AND ts <= ?",
+                (to_text(now), todo_key, since_text, to_text(now)))
+            self._db.execute("UPDATE activity SET category = NULL, todo_key = NULL "
+                             "WHERE todo_key = ? AND ts >= ?", (todo_key, since_text))
+            self._db.execute("DELETE FROM web_tabs WHERE todo_key = ? AND first_ts >= ?",
+                             (todo_key, since_text))
+            self._db.execute("DELETE FROM task_files WHERE todo_key = ? AND linked_ts >= ?",
+                             (todo_key, since_text))
 
     def launch_items(self, launch_id) -> list[dict]:
         return self._rows("SELECT * FROM launch_items WHERE launch_id = ?", (launch_id,))

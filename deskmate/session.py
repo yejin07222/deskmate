@@ -40,6 +40,32 @@ def stop(store, now=None, interval_sec=0):
             store.set_state(name, "")
 
 
+CANCEL_SEC = 300  # 시작하고 이 안에는 [취소]
+
+
+def cancelable(store, now) -> str | None:
+    """[취소]를 보일 할 일 key. 시작 5분 안이고 DeskMate 가 연 기록이 있을 때만."""
+    key, since = current(store), store.get_state("session_since")
+    if not key or not since or not 0 <= (now - from_text(since)).total_seconds() < CANCEL_SEC:
+        return None
+    began = from_text(since)
+    return key if any(r["todo_key"] == key and from_text(r["ts"]) >= began
+                      for r in store.launches()) else None
+
+
+def cancel(store, now, interval_sec) -> bool:
+    """시작을 없던 일로. 열어 둔 창은 그대로 둔다."""
+    with store.locked():
+        key = cancelable(store, now)
+        if key is None:
+            return False
+        since = from_text(store.get_state("session_since"))
+        stop(store, now, interval_sec)  # 바로 다시 자동 시작하지 않게 막는다
+        store.cancel_start(key, since, now)
+        store.add_decision(now, observed(todo=key), "cancel_start", "시작 취소", None)
+        return True
+
+
 def current(store) -> str | None:
     return store.get_state("session_key") or None
 

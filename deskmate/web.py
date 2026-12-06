@@ -141,7 +141,7 @@ class App:
                  "/fold": self._fold, "/rename": self._rename, "/delete": self._delete, "/goal": self._set_goal, "/theme": self._set_theme, "/routine/start": self._routine_start,
                  "/tab": self._tab, "/plan": self._plan_reply,
                  "/weekly": self._weekly_close,
-                 "/mini/top": self._mini_top, "/calendar/done": self._calendar_done, "/plan/edit": self._plan_edit}
+                 "/mini/top": self._mini_top, "/cancel": self._cancel, "/calendar/done": self._calendar_done, "/plan/edit": self._plan_edit}
         if method != "POST" or path not in posts:
             return self._reply(404, "없음")
 
@@ -276,6 +276,13 @@ class App:
         if control.is_paused(self.store):
             text += " · 일시정지 중, 시간 기록 안 함"
         return text
+
+    def _cancel(self, path, fields, now):
+        key = session.current(self.store)
+        if key is None or fields.get("key") != key or not session.cancel(
+                self.store, now, self.cfg.interval_sec):
+            return self._reply(409, "취소할 수 없어요. 시작한 지 5분이 지났거나 이미 끝났어요.")
+        control.set_hand_study(self.store, False)
 
     def _finish(self, path, fields, now):
         with self.store.locked():
@@ -830,6 +837,8 @@ class App:
         parts.append(self._suggestions() or self._timer(todo, spent))
         if todo:
             parts.append(self._form("/finish", "끝내기", key=todo.key))
+            if session.cancelable(self.store, self.clock.now()) == todo.key:
+                parts.append(self._form("/cancel", "취소", style="plain", key=todo.key))
         if control.is_hand_study(self.store):
             parts.append(f'<p>공부 모드 중</p>{self._form("/study_off", "끄기")}')
         parts += [self._weekly_html(), self._plan_html(current), self._offers(),
