@@ -1,6 +1,6 @@
 """작업 환경에서 항목 빼기: 직접 뺀 것과, 바로 닫은 것을 알아서 빼기 (PLAN.md ②)."""
 from . import launch_metrics
-from .store import from_text
+from .store import from_text, observed
 
 AUTO_KINDS = ("file", "program")  # 웹 탭은 1분 규칙이 이미 있고, LMS 페이지는 직접만
 RECENT, CLOSED = 3, 2  # 최근 3번 중 2번
@@ -52,6 +52,8 @@ def update(store, key, now):
                     break
             if count >= CLOSED:
                 store.add_env_removed(key, *item, "auto", now)
+                store.add_decision(now, observed(todo=key, kind=item[0], item=item[1]),
+                                   "auto_remove", f"최근 {RECENT}번 중 {CLOSED}번 1분 안에 닫음", None)
 
 
 def chips(store, key, now) -> list[tuple]:

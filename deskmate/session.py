@@ -4,7 +4,7 @@ from datetime import timedelta
 
 from .classify import classify, named_todos
 from .models import AWAY, OWN, Activity
-from .store import from_text, to_text
+from .store import from_text, observed, to_text
 from .todos import TEMP, list_todos
 from .windows import file_name
 
@@ -154,6 +154,8 @@ def process(store, cfg, records, name_of=lambda app, title: file_name(title)) ->
                     key, since = found
                     last, break_start, auto = to_text(record.ts), "", {}
                     auto_started = True
+                    store.add_decision(record.ts, observed(todo=key), "auto_start",
+                                       f"{AUTO_AFTER_SEC // 60}분 넘게 같은 할 일로 분류됨", None)
                 continue
             auto = {}
             last = to_text(record.ts)

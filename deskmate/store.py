@@ -129,6 +129,12 @@ def from_text(text: str) -> datetime:
     return datetime.fromisoformat(text)
 
 
+
+def observed(**parts) -> str:
+    """결정 기록의 observed 글자. 같은 값이면 같은 글자가 되게 한다."""
+    return json.dumps(parts, ensure_ascii=False, sort_keys=True)
+
+
 class Store:
     def __init__(self, connection):
         self._db = connection
@@ -630,6 +636,31 @@ class Store:
             self._db.execute("INSERT OR REPLACE INTO day_plans VALUES (?, ?, ?, ?)",
                              (day, version, state, json.dumps(items, ensure_ascii=False)))
         return {"day": day, "version": version, "state": state, "items": items}
+
+    def decision_reason(self, suggestion_id) -> str | None:
+        rows = self._rows("SELECT reason FROM decisions WHERE suggestion_id = ? "
+                          "ORDER BY rowid DESC LIMIT 1", (suggestion_id,))
+        return rows[0]["reason"] if rows else None
+
+    def find_decision(self, action, observed) -> str | None:
+        """같은 관찰(observed 글자 그대로)로 남긴 가장 최근 결정의 이유."""
+        rows = self._rows("SELECT reason FROM decisions WHERE action = ? AND observed = ? "
+                          "ORDER BY rowid DESC LIMIT 1", (action, observed))
+        return rows[0]["reason"] if rows else None
+
+    def new_environment(self, since) -> tuple[int, int]:
+        """since 부터 처음 연 (할 일, 종류, 항목)의 (할 일 수, 항목 수)."""
+        rows = self._rows(
+            "SELECT DISTINCT l.todo_key, li.kind, li.item FROM launches l "
+            "JOIN launch_items li ON li.launch_id = l.id WHERE l.ts >= ? AND NOT EXISTS ("
+            "SELECT 1 FROM launches l2 JOIN launch_items li2 ON li2.launch_id = l2.id "
+            "WHERE l2.todo_key = l.todo_key AND li2.kind = li.kind AND li2.item = li.item "
+            "AND l2.ts < ?)", (to_text(since), to_text(since)))
+        return len({r["todo_key"] for r in rows}), len(rows)
+
+    def similar_answered_since(self, since) -> int:
+        return len(self._rows("SELECT 1 FROM similar_asks WHERE answer = 1 AND answered_ts >= ?",
+                              (to_text(since),)))
 
     def routine_auto(self) -> set[int]:
         """"자동으로 켜기"를 고른 반복 일."""

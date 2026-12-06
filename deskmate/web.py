@@ -11,11 +11,11 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import (__version__, coach, control, decide, env_remove, environment, goal, history, images, judge, labels,
                launcher, page, plan, resume, routine, session, similar,
-               todos, totals, tray, views)
+               todos, totals, tray, views, weekly)
 from .config import CONFIG_PATH, PROJECT_ROOT, WEEKDAYS
 from .models import OWN
 from .privacy import has_excluded_word
-from .store import from_text, to_text
+from .store import from_text, observed, to_text
 
 _TABS = {"todos": "할 일", "calendar": "캘린더", "screentime": "스크린타임"}
 PAGE_TITLE = "DeskMate"
@@ -133,7 +133,8 @@ class App:
                  "/config": self._config, "/wipe": self._wipe,
                  "/env/remove": self._env_remove, "/env/restore": self._env_restore,
                  "/fold": self._fold, "/rename": self._rename, "/delete": self._delete, "/goal": self._set_goal, "/theme": self._set_theme, "/routine/start": self._routine_start,
-                 "/tab": self._tab, "/plan": self._plan_reply}
+                 "/tab": self._tab, "/plan": self._plan_reply,
+                 "/weekly": self._weekly_close}
         if method != "POST" or path not in posts:
             return self._reply(404, "없음")
 
@@ -563,7 +564,10 @@ class App:
                 label = "자동으로 뺐어요 ↺" if how == "auto" else "뺐어요 ↺"
                 undo = self._form("/env/restore", label, style="x",
                                   values={"key": key, "kind": kind, "item": value})
-                chips.append(f'<span class="chip gone">{html.escape(name)} {undo}</span>')
+                why = (self._why(self.store.find_decision(
+                    "auto_remove", observed(todo=key, kind=kind, item=value)))
+                    if how == "auto" else "")
+                chips.append(f'<span class="chip gone">{html.escape(name)} {undo}{why}</span>')
                 empty = ""
         return f'<span class="chips">{"".join(chips) or empty}</span>'
 
@@ -728,7 +732,10 @@ class App:
             since = from_text(self.store.get_state("session_since"))
             seconds = max(0, int((self.clock.now() - since).total_seconds()))
             today, week, total = map(totals.duration, spent.get(todo.key, totals.NONE))
-            auto = "<p>자동으로 시작됨</p>" if session.is_auto(self.store) else ""
+            auto = ""
+            if session.is_auto(self.store):
+                why = self._why(self.store.find_decision("auto_start", observed(todo=todo.key)))
+                auto = f"<p>자동으로 시작됨</p>{why}"
             paused = "<p>일시정지 중</p>" if control.is_paused(self.store) else ""
             clock = f"{seconds // 3600:02d}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
             return (f'<p class="now">{html.escape(todo.title)}</p>{auto}{paused}'
@@ -759,7 +766,8 @@ class App:
             parts.append(self._form("/finish", "끝내기", key=todo.key))
         if control.is_hand_study(self.store):
             parts.append(f'<p>공부 모드 중</p>{self._form("/study_off", "끄기")}')
-        parts += [self._plan_html(current), self._offers(), self._candidates()]
+        parts += [self._weekly_html(), self._plan_html(current), self._offers(),
+                  self._candidates()]
         return f'<section id="top">{"".join(parts)}</section>'
 
     def _listed(self):
@@ -845,6 +853,24 @@ class App:
                 parts += lines[name]
         return "".join(parts)
 
+    @staticmethod
+    def _why(reason) -> str:
+        """[왜?]: 펼치면 결정 기록의 이유 한 줄."""
+        line = (reason or "").splitlines()[0] if reason else ""
+        return (f'<details class="why"><summary>왜?</summary>{html.escape(line)}</details>'
+                if line else "")
+
+    def _weekly_close(self, path, fields, now):
+        weekly.close(self.store, now)
+
+    def _weekly_html(self):
+        found = weekly.banner(self.store, self.cfg, self.clock.now())
+        if not found:
+            return ""
+        lines = "".join(f"<li>{html.escape(line)}</li>" for line in found)
+        return (f'<div class="weekly"><p class="sub">이번 주에 배운 것</p><ul>{lines}</ul>'
+                + self._form("/weekly", "닫기") + "</div>")
+
     def _plan_reply(self, path, fields, now):
         if not plan.respond(self.store, now, fields.get("action", "")):
             return self._reply(409, "지금 답할 수 있는 계획이 없어요.")
@@ -863,8 +889,7 @@ class App:
                 parts.append(f"<p>{html.escape(item['title'])} 할 시간이에요</p>"
                              + self._form("/start", "지금 시작", key=item["key"]))
         lines = "".join(
-            f"<li>{html.escape(i['text'])} <details class=\"why\"><summary>왜?</summary>"
-            f"{html.escape(i['why'])}</details></li>" for i in saved["items"])
+            f"<li>{html.escape(i['text'])} {self._why(i['why'])}</li>" for i in saved["items"])
         if saved["state"] == "shown":
             parts.append(f'<p class="sub">오늘 계획</p><ul class="plan">{lines}</ul>'
                          + self._form("/plan", "이대로 하기", action="accept")
@@ -996,9 +1021,14 @@ class App:
             ("/help/about", "DeskMate 정보")))
         return self._sub_page("설정", (
             f"{self._levels(open_=True)}{themes}{self._view_forms()}{self._app_icon_forms()}<h3>기록</h3>{pause}"
-            f"{self._routines()}<h3>설정 파일</h3>{self._form('/config', '설정 파일 열기')}"
+            f"{self._routines()}{self._learned()}<h3>설정 파일</h3>{self._form('/config', '설정 파일 열기')}"
             f'<h3>연결 상태</h3><p>LMS: {lms}</p><p>로컬 AI: {ai}</p><ul>{links}</ul>'
             '<p><a class="danger" href="/wipe">기록 전부 지우기</a></p>'), back="/")
+
+    def _learned(self) -> str:
+        found = weekly.lines(self.store, self.cfg, self.clock.now())
+        items = "".join(f"<li>{html.escape(line)}</li>" for line in found)
+        return f"<h3>이번 주에 배운 것</h3><ul>{items or '<li>아직 없음</li>'}</ul>"
 
     def _view_forms(self) -> str:
         buttons = "".join(self._form("/view", label, view=name)
@@ -1134,7 +1164,8 @@ class App:
                 continue
             buttons = "".join(self._form("/react", label, id=row["id"], button=name)
                               for name, label in _BUTTONS)
-            parts.append(f'<p class="sub">제안</p><p>{html.escape(row["message"])}</p>{buttons}')
+            why = self._why(self.store.decision_reason(row["id"]))
+            parts.append(f'<p class="sub">제안</p><p>{html.escape(row["message"])}</p>{why}{buttons}')
         return "".join(parts)
 
     def _question(self, row):
