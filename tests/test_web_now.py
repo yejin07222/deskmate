@@ -221,4 +221,4 @@ def test_current_row_marked(app, store, clock):
     text = page(app)
     (marked,) = re.findall(r'<li class="todo current">.*?</li>', text, re.S)
     assert "▶" in marked and "하는 가짜 일" in marked and "다른" not in marked
-    assert text.count(">시작</button>") == 2
+    assert text.count(">시작</button>") == 1 and "하는 중</button>" in marked
