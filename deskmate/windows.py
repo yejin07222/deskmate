@@ -72,8 +72,12 @@ def visible_windows(windows, cfg, recent=()) -> list[tuple]:
 _OWN_TITLE = re.compile(r"DeskMate(?: 캘린더| 스크린타임)?(?:(?: 외 | and ).*)?"
                         r"(?: - (?:Whale|Chrome|Google Chrome|Mozilla Firefox|.*Edge))?")
 _OWN_APPS = {"msedge.exe", "whale.exe", "chrome.exe", "firefox.exe"}
+_MINI_APPS = {"python.exe", "pythonw.exe"}
+MINI_TITLE = "DeskMate 미니"  # 바탕화면의 작은 아이콘 창 (mini.py)
 
 
 def is_own_window(app: str, title: str) -> bool:
     """브라우저에 띄운 DeskMate 화면인지. 같은 이름의 폴더나 편집기 창은 아니다."""
+    if app.lower() in _MINI_APPS:
+        return title == MINI_TITLE
     return app.lower() in _OWN_APPS and bool(_OWN_TITLE.fullmatch(title))

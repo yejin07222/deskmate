@@ -1,0 +1,196 @@
+"""최소화한 DeskMate 창 대신 바탕화면에 뜨는 작은 아이콘 (PLAN.md ⑥-2).
+
+판단과 읽기는 여기서 하고, 창 그리기(tkinter)는 별도 프로세스(`python -m deskmate.mini`)에서 한다.
+"""
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from . import control, images, session
+from .config import PROJECT_ROOT
+from .store import from_text
+
+TITLE = "DeskMate 미니"
+SIZE = 56
+POLL_MS = 500
+DRAG_PX = 3
+_FILE = "mini.json"
+_DEFAULTS = PROJECT_ROOT / "assets" / "icons"
+
+
+def wanted(state) -> tuple[bool, bool]:
+    """DeskMate 창의 상태(none|normal|minimized|hidden)에서 (창을 숨길지, 아이콘을 띄울지)."""
+    return state == "minimized", state in ("minimized", "hidden")
+
+
+def state(store) -> str:
+    """상태 점: 일시정지가 공부 모드보다 앞선다."""
+    if control.is_paused(store):
+        return "pause"
+    return "study" if control.is_hand_study(store) else "rec"
+
+
+def timer_text(store, now) -> str:
+    if not session.current(store):
+        return ""
+    seconds = max(0, int((now - from_text(store.get_state("session_since"))).total_seconds()))
+    return f"{seconds // 3600:02d}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
+
+
+def icon_path(store) -> Path:
+    """내가 고른 아이콘(상태 점이 들어 있다). 없으면 기본 트레이 아이콘."""
+    name = state(store)
+    custom = images.app_path(store.icons_dir, name)
+    return custom if custom.is_file() else _DEFAULTS / f"tray_{'rec' if name == 'rec' else name}_32.png"
+
+
+def on_top(store) -> bool:
+    return store.get_setting("mini_top", "1") != "0"
+
+
+def load_pos(folder):
+    try:
+        pos = json.loads((Path(folder) / _FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    ok = (isinstance(pos, list) and len(pos) == 2
+          and all(isinstance(n, int) and not isinstance(n, bool) and -10000 <= n <= 10000
+                  for n in pos) and min(pos) > -5000)
+    return tuple(pos) if ok else None
+
+
+def save_pos(folder, pos):
+    Path(folder).mkdir(parents=True, exist_ok=True)
+    (Path(folder) / _FILE).write_text(json.dumps(list(pos)), encoding="utf-8")
+
+
+def start(data_dir=None, run=subprocess.Popen, pid=None, python=None):
+    """기록기가 켜질 때 미니 아이콘 프로세스를 띄운다."""
+    argv = [python or sys.executable, "-m", "deskmate.mini", "--parent", str(pid or os.getpid())]
+    env = {**os.environ, "DESKMATE_DATA": str(data_dir)} if data_dir else None
+    kwargs = {"cwd": PROJECT_ROOT, "creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+    if env:
+        kwargs["env"] = env
+    return run(argv, **kwargs)
+
+
+def _parent_alive(pid) -> bool:
+    import ctypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    handle = kernel32.OpenProcess(0x1000, False, pid)  # QUERY_LIMITED_INFORMATION
+    if not handle:
+        return False
+    code = ctypes.c_ulong()
+    kernel32.GetExitCodeProcess(ctypes.c_void_p(handle), ctypes.byref(code))
+    kernel32.CloseHandle(ctypes.c_void_p(handle))
+    return code.value == 259  # STILL_ACTIVE
+
+
+def _run(parent) -> int:
+    import ctypes
+    import tkinter
+
+    from PIL import Image, ImageTk
+
+    from . import web, winapi
+    from .recorder import SystemClock
+    from .store import Store
+
+    if not winapi.acquire_single_instance("Local\\DeskMate-mini"):
+        return 0
+    try:
+        ctypes.WinDLL("shcore").SetProcessDpiAwareness(2)  # 흐릿하지 않게 실제 픽셀로
+    except (OSError, AttributeError):
+        pass
+    data = Path(os.environ.get("DESKMATE_DATA") or PROJECT_ROOT / "data")
+    store, clock = Store.open(data), SystemClock()
+    root = tkinter.Tk()
+    root.title(TITLE)
+    root.overrideredirect(True)
+    key = "#010203"
+    root.configure(bg=key)
+    root.attributes("-transparentcolor", key)
+    size = round(SIZE * root.winfo_fpixels("1i") / 96)
+    picture = tkinter.Label(root, bg=key, bd=0)
+    picture.pack()
+    timer = tkinter.Label(root, bg="#3a3532", fg="#fcfdfc", bd=0, padx=4,
+                          font=("Malgun Gothic", 8))
+    pos = load_pos(data) or (root.winfo_screenwidth() - size - 40,
+                             root.winfo_screenheight() - size - 120)
+    root.geometry(f"+{pos[0]}+{pos[1]}")
+    root.withdraw()
+    shown, current, photo, drag = False, None, None, {}
+
+    def draw():
+        nonlocal current, photo
+        path = icon_path(store)
+        stamp = (path, path.stat().st_mtime if path.exists() else 0)
+        if stamp != current:
+            with Image.open(path) as image:
+                photo = ImageTk.PhotoImage(image.convert("RGBA").resize((size, size),
+                                                                       Image.LANCZOS))
+            picture.configure(image=photo)
+            current = stamp
+        text = timer_text(store, clock.now())
+        if text:
+            timer.configure(text=text)
+            timer.pack()
+        else:
+            timer.pack_forget()
+
+    def refresh():
+        nonlocal shown
+        if not _parent_alive(parent):
+            root.destroy()
+            return
+        try:
+            hide_main, show_mini = wanted(winapi.window_state(web.PAGE_TITLE))
+            if hide_main:
+                winapi.hide_window(web.PAGE_TITLE)
+            if show_mini:
+                draw()
+                root.attributes("-topmost", on_top(store))
+                if not shown:
+                    root.deiconify()
+                    shown = True
+            elif shown:
+                root.withdraw()
+                shown = False
+        except Exception:  # 한 번 실패해도 다음 확인에서 다시 한다
+            pass
+        root.after(POLL_MS, refresh)
+
+    def press(event):
+        drag.update(x=event.x_root, y=event.y_root, left=root.winfo_x(), top=root.winfo_y(),
+                    moved=False)
+
+    def motion(event):
+        dx, dy = event.x_root - drag["x"], event.y_root - drag["y"]
+        if drag["moved"] or abs(dx) > DRAG_PX or abs(dy) > DRAG_PX:
+            drag["moved"] = True
+            root.geometry(f"+{drag['left'] + dx}+{drag['top'] + dy}")
+
+    def release(_event):
+        if drag.get("moved"):
+            save_pos(data, (root.winfo_x(), root.winfo_y()))
+        else:
+            winapi.show_window(web.PAGE_TITLE)
+
+    for widget in (root, picture, timer):
+        widget.bind("<ButtonPress-1>", press)
+        widget.bind("<B1-Motion>", motion)
+        widget.bind("<ButtonRelease-1>", release)
+    root.after(POLL_MS, refresh)
+    root.mainloop()
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(_run(int(sys.argv[sys.argv.index("--parent") + 1])))
+    except Exception:
+        sys.exit(1)

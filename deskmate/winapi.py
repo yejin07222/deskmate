@@ -170,26 +170,54 @@ def _is_cloaked(hwnd) -> bool:
     return bool(cloaked.value)
 
 
-def _app_window(title: str):
-    """제목이 같은 Edge 앱 창의 (user32, 핸들 | None). 같은 이름의 폴더 창은 종류가 다르다."""
+def _find_window(title: str):
+    """제목이 같은 Edge 앱 창의 (user32, 핸들 | None). 숨은 창도 찾는다. 같은 이름의 폴더 창은 종류가 다르다."""
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     user32.FindWindowW.argtypes, user32.FindWindowW.restype = [wintypes.LPCWSTR] * 2, wintypes.HWND
     for name in ("IsIconic", "IsWindowVisible", "SetForegroundWindow", "GetDpiForWindow"):
         getattr(user32, name).argtypes = [wintypes.HWND]
     user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
     hwnd = user32.FindWindowW("Chrome_WidgetWin_1", title)
+    return user32, hwnd or None
+
+
+def _app_window(title: str):
+    """_find_window 중 보이는 것만."""
+    user32, hwnd = _find_window(title)
     return user32, hwnd if hwnd and user32.IsWindowVisible(hwnd) else None
 
 
-def focus_window(title: str) -> bool:
-    """제목이 같은 앱 창을 앞으로. 없으면 False. (브라우저 탭은 제목 뒤가 더 붙는다.)"""
-    user32, hwnd = _app_window(title)
+def window_state(title: str) -> str:
+    """none | normal | minimized | hidden (미니 아이콘이 숨겨 둔 창)."""
+    user32, hwnd = _find_window(title)
+    if not hwnd:
+        return "none"
+    if not user32.IsWindowVisible(hwnd):
+        return "hidden"
+    return "minimized" if user32.IsIconic(hwnd) else "normal"
+
+
+def hide_window(title: str):
+    user32, hwnd = _find_window(title)
+    if hwnd:
+        user32.ShowWindow(hwnd, 0)  # SW_HIDE: 작업표시줄에서도 사라진다
+
+
+def show_window(title: str) -> bool:
+    """숨긴 창이나 최소화한 창을 되살려 앞으로. 없으면 False."""
+    user32, hwnd = _find_window(title)
     if not hwnd:
         return False
+    user32.ShowWindow(hwnd, 5)  # SW_SHOW
     if user32.IsIconic(hwnd):
         user32.ShowWindow(hwnd, 9)  # SW_RESTORE
     user32.SetForegroundWindow(hwnd)
     return True
+
+
+def focus_window(title: str) -> bool:
+    """제목이 같은 앱 창을 앞으로(숨은 창 포함). 없으면 False. (브라우저 탭은 제목 뒤가 더 붙는다.)"""
+    return show_window(title)
 
 
 def resize_window(title: str, width=360, height=600, wait_sec=5.0):

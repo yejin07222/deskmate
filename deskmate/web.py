@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from . import (__version__, coach, control, decide, env_remove, environment, goal, history, images, judge, labels,
-               launcher, page, plan, resume, routine, session, similar,
+               launcher, mini, page, plan, resume, routine, session, similar,
                todos, totals, tray, views, weekly)
 from .config import CONFIG_PATH, PROJECT_ROOT, WEEKDAYS
 from .models import OWN
@@ -134,7 +134,8 @@ class App:
                  "/env/remove": self._env_remove, "/env/restore": self._env_restore,
                  "/fold": self._fold, "/rename": self._rename, "/delete": self._delete, "/goal": self._set_goal, "/theme": self._set_theme, "/routine/start": self._routine_start,
                  "/tab": self._tab, "/plan": self._plan_reply,
-                 "/weekly": self._weekly_close}
+                 "/weekly": self._weekly_close,
+                 "/mini/top": self._mini_top}
         if method != "POST" or path not in posts:
             return self._reply(404, "없음")
 
@@ -160,7 +161,7 @@ class App:
             self.store.add_event(self.clock.now(), "web_error", type(e).__name__)
             return self._reply(500, f"처리하지 못했어요 (오류: {type(e).__name__})")
         back = "/label" if path.startswith("/label") else "/"
-        if path in ("/pause", "/config", "/theme", "/view", "/appicon", "/appicon/reset") or fields.get("back") == "settings":
+        if path in ("/pause", "/config", "/theme", "/view", "/mini/top", "/appicon", "/appicon/reset") or fields.get("back") == "settings":
             back = "/settings"
         where = fields.get("back", "")
         if where.startswith("calendar/") and views.parse_month(where.removeprefix("calendar/")):
@@ -860,6 +861,11 @@ class App:
         return (f'<details class="why"><summary>왜?</summary>{html.escape(line)}</details>'
                 if line else "")
 
+    def _mini_top(self, path, fields, now):
+        if fields.get("on") not in ("0", "1"):
+            return self._reply(400, "켜기 또는 끄기만 받아요")
+        self.store.set_setting("mini_top", fields["on"])
+
     def _weekly_close(self, path, fields, now):
         weekly.close(self.store, now)
 
@@ -1020,7 +1026,7 @@ class App:
             ("/help/hotkeys", "단축키 안내"), ("/help/records", "무엇을 기록하나요"),
             ("/help/about", "DeskMate 정보")))
         return self._sub_page("설정", (
-            f"{self._levels(open_=True)}{themes}{self._view_forms()}{self._app_icon_forms()}<h3>기록</h3>{pause}"
+            f"{self._levels(open_=True)}{themes}{self._view_forms()}{self._mini_forms()}{self._app_icon_forms()}<h3>기록</h3>{pause}"
             f"{self._routines()}{self._learned()}<h3>설정 파일</h3>{self._form('/config', '설정 파일 열기')}"
             f'<h3>연결 상태</h3><p>LMS: {lms}</p><p>로컬 AI: {ai}</p><ul>{links}</ul>'
             '<p><a class="danger" href="/wipe">기록 전부 지우기</a></p>'), back="/")
@@ -1029,6 +1035,11 @@ class App:
         found = weekly.lines(self.store, self.cfg, self.clock.now())
         items = "".join(f"<li>{html.escape(line)}</li>" for line in found)
         return f"<h3>이번 주에 배운 것</h3><ul>{items or '<li>아직 없음</li>'}</ul>"
+
+    def _mini_forms(self) -> str:
+        on = mini.on_top(self.store)
+        return (f"<h3>미니 아이콘 항상 맨 앞에: {'켜짐' if on else '꺼짐'}</h3>"
+                + self._form("/mini/top", "끄기" if on else "켜기", on="0" if on else "1"))
 
     def _view_forms(self) -> str:
         buttons = "".join(self._form("/view", label, view=name)
