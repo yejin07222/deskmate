@@ -57,6 +57,7 @@ def _run(cfg) -> int:
     server = _start_web(cfg, store, clock, log, reader, llm.available)
     if server is not None:  # 페이지가 없으면 알림을 눌러도 갈 곳이 없다
         recorder.coach = _coach(cfg, store, clock, winapi, log, recorder.judge, llm)
+    appwindow.Tracker(cfg.data_dir, lambda: winapi.window_rect(web.PAGE_TITLE)).run()
     open_page = None
     if server is not None:  # 서버가 없으면 같은 포트의 다른 프로그램을 열지 않는다
         open_page = lambda: _open_page(cfg, log)
@@ -158,7 +159,9 @@ def _open_page(cfg, log):
 
         comtypes.CoInitialize()  # os.startfile 이 쓰는 셸 확장용
         appwindow.show(_page_url(cfg), web.PAGE_TITLE, focus=winapi.focus_window,
-                       fallback=launcher.os_open, resize=winapi.resize_window)
+                       fallback=launcher.os_open, resize=winapi.resize_window,
+                       profile=cfg.data_dir / "edge-profile",
+                       rect=appwindow.load_rect(cfg.data_dir))
     except OSError as e:
         log("open_page_error", type(e).__name__)
 

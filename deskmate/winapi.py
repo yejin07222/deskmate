@@ -216,6 +216,26 @@ def resize_window(title: str, width=360, height=600, wait_sec=5.0):
         user32.SetThreadDpiAwarenessContext(previous)
 
 
+def window_rect(title: str):
+    """앱 창의 (x, y, 너비, 높이)를 논리 픽셀로. 없거나 최소화면 None."""
+    user32, hwnd = _app_window(title)
+    if not hwnd or user32.IsIconic(hwnd):
+        return None
+    user32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+    user32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+    previous = user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
+    try:
+        rect = wintypes.RECT()
+        user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+        if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+            return None
+        scale = user32.GetDpiForWindow(hwnd) / 96
+    finally:
+        user32.SetThreadDpiAwarenessContext(previous)
+    return tuple(round(n / scale) for n in (rect.left, rect.top, rect.right - rect.left,
+                                            rect.bottom - rect.top))
+
+
 def list_windows(skip_title: str = "") -> tuple[Window, ...]:
     """보이는 최상위 창. 도구 창, 숨은(cloaked) 창, 셸은 뺀다. skip_title 이 있으면 DeskMate 화면도."""
     user32, _ = _load()
