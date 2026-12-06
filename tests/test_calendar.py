@@ -1,7 +1,7 @@
 """캘린더 창 (PLAN.md ③). T0 = 2026-12-02(수) 10:00. 가짜 데이터만.
 
 약속: GET /calendar, /calendar/YYYY-MM, /calendar/YYYY-MM-DD(그날 선택). 날 칸은 <td data-day="YYYY-MM-DD">,
-오늘은 class="today", 선택한 날은 data-selected. 칸 안에는 날짜와 <i class="dot [urgent|done]"> 점만.
+오늘은 class="today", 선택한 날은 data-pick. 칸 안에는 날짜와 <i class="dot [urgent|done]"> 점만.
 선택한 날 목록은 <ul class="daylist"> 의 <li class="todo [done]">. [시작]은 POST /start (back=calendar/YYYY-MM-DD).
 POST /calendar/done (on=0|1). 매일·평일 반복 일은 <p class="everyday">.
 """
@@ -25,7 +25,7 @@ def cell(text, day):
 
 
 def is_selected(text, day):
-    return bool(re.search(rf'<td data-day="{day}"[^>]*data-selected', text))
+    return bool(re.search(rf'<td data-day="{day}"[^>]*data-pick', text))
 
 
 def add(store, title, due, course=None):
@@ -97,7 +97,7 @@ def test_day_list(app, store):
     assert is_selected(default, "2026-12-02") and "가짜 <마감>" not in default
     text = get(app, "/calendar/2026-12-08")
     assert is_selected(text, "2026-12-08") and not is_selected(text, "2026-12-02")
-    assert len(re.findall(r'<td data-day="[^"]*"[^>]*data-selected', text)) == 1
+    assert len(re.findall(r'<td data-day="[^"]*"[^>]*data-pick', text)) == 1
     rows = re.findall(r'<li class="todo[^"]*">.*?</li>', daylist(text), re.S)
     assert len(rows) == 1 and "&lt;마감&gt;" in rows[0] and "D-6" in rows[0] and "가짜과목A" in rows[0]
     assert 'action="/start"' in rows[0] and f'value="{key}"' in rows[0]
