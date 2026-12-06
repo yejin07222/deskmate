@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from . import (__version__, coach, control, decide, env_remove, environment, goal, history, images, judge, labels,
-               launcher, page, resume, routine, session, similar,
+               launcher, page, plan, resume, routine, session, similar,
                todos, totals, tray, views)
 from .config import CONFIG_PATH, PROJECT_ROOT, WEEKDAYS
 from .models import OWN
@@ -133,7 +133,7 @@ class App:
                  "/config": self._config, "/wipe": self._wipe,
                  "/env/remove": self._env_remove, "/env/restore": self._env_restore,
                  "/fold": self._fold, "/rename": self._rename, "/delete": self._delete, "/goal": self._set_goal, "/theme": self._set_theme, "/routine/start": self._routine_start,
-                 "/tab": self._tab}
+                 "/tab": self._tab, "/plan": self._plan_reply}
         if method != "POST" or path not in posts:
             return self._reply(404, "없음")
 
@@ -759,7 +759,7 @@ class App:
             parts.append(self._form("/finish", "끝내기", key=todo.key))
         if control.is_hand_study(self.store):
             parts.append(f'<p>공부 모드 중</p>{self._form("/study_off", "끄기")}')
-        parts += [self._offers(), self._candidates()]
+        parts += [self._plan_html(current), self._offers(), self._candidates()]
         return f'<section id="top">{"".join(parts)}</section>'
 
     def _listed(self):
@@ -845,6 +845,35 @@ class App:
                 parts += lines[name]
         return "".join(parts)
 
+    def _plan_reply(self, path, fields, now):
+        if not plan.respond(self.store, now, fields.get("action", "")):
+            return self._reply(409, "지금 답할 수 있는 계획이 없어요.")
+
+    def _plan_html(self, current):
+        """위 칸의 오늘 계획. 이유는 [왜?]를 눌러야 보인다."""
+        now = self.clock.now()
+        saved = plan.show(self.store, self.cfg, now, self._todos())
+        if saved is None:
+            return ""
+        minute = now.hour * 60 + now.minute
+        parts = []
+        for item in saved["items"]:
+            if (item.get("alerted") == "sent" and item["key"] != current
+                    and 0 <= minute - item["start"] < plan.ALERT_WINDOW_MIN):
+                parts.append(f"<p>{html.escape(item['title'])} 할 시간이에요</p>"
+                             + self._form("/start", "지금 시작", key=item["key"]))
+        lines = "".join(
+            f"<li>{html.escape(i['text'])} <details class=\"why\"><summary>왜?</summary>"
+            f"{html.escape(i['why'])}</details></li>" for i in saved["items"])
+        if saved["state"] == "shown":
+            parts.append(f'<p class="sub">오늘 계획</p><ul class="plan">{lines}</ul>'
+                         + self._form("/plan", "이대로 하기", action="accept")
+                         + self._form("/plan", "닫기", action="close"))
+        else:
+            parts.append(f'<details class="plan"><summary>오늘 계획</summary>'
+                         f'<ul class="plan">{lines}</ul></details>')
+        return "".join(parts)
+
     def _fold(self, path, fields, now):
         name = fields.get("group", "")
         if name not in ("week", "long"):
@@ -897,6 +926,7 @@ class App:
             [(t.key, t.title, str(t.due), t.done) for t in items + checked], self.store.goals(),
             [(r["id"], r["answer"], r["active"]) for r in self.store.routines()],
             sorted(self.store.routine_auto()),
+            [(p["state"], p["version"]) for p in [self.store.day_plan(str(self.clock.now().date()))] if p],
             [env_remove.chips(self.store, t.key, self.clock.now()) for t in items],
             [totals.by_task(self.store, self.cfg, self.clock.now()).get(key, totals.NONE)[0] // 60
              for key in sorted(self.store.goals())])

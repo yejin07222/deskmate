@@ -5,7 +5,8 @@ import threading
 from dataclasses import replace
 from datetime import timedelta
 
-from . import control, decide, environment, launcher, lms_sync, resume, review, routine, session
+from . import (control, decide, environment, launcher, lms_sync, plan, resume, review, routine,
+               session)
 from .classify import REST, STUDY, TASK
 from .decide import ASK, NONE, OPEN
 from .judge import open_todos, title_key
@@ -230,7 +231,18 @@ class Coach:
             self._settle(now)
             if not control.is_paused(self.store):
                 self._auto_open(now)
+                self._plan(now)
                 self._check(now)
+
+    def _plan(self, now):
+        """이대로 하기로 한 오늘 계획: 시각마다 알리고, 끝난 항목은 결과를 남긴다."""
+        for item in plan.due_alerts(self.store, self.cfg, now, session.current(self.store)):
+            try:
+                if self.enabled():
+                    self.notify(f"{item['title']} 할 시간이에요")
+            except Exception as e:
+                self.store.add_event(now, "notify_error", type(e).__name__)
+        plan.record_results(self.store, self.cfg, now)
 
     def _auto_open(self, now):
         """"자동으로 켜기" 반복 일. 해당 요일에 한 번만 판단하고 이유를 남긴다."""

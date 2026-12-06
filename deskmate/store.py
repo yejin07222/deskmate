@@ -1,5 +1,6 @@
 """SQLite 저장소. 기록은 data_dir 아래 DB 파일에만 남긴다."""
 import contextlib
+import json
 import sqlite3
 import threading
 from datetime import datetime, timedelta
@@ -76,6 +77,8 @@ CREATE TABLE IF NOT EXISTS routines(
     duration_min INTEGER NOT NULL, days INTEGER NOT NULL, found_ts TEXT NOT NULL,
     answer INTEGER, answered_ts TEXT, active INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS routine_auto(routine_id INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS day_plans(
+    day TEXT PRIMARY KEY, version INTEGER NOT NULL, state TEXT NOT NULL, items TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS similar_asks(
     todo_key TEXT PRIMARY KEY, source_key TEXT NOT NULL, asked_ts TEXT NOT NULL,
     items TEXT NOT NULL, answer INTEGER, answered_ts TEXT);
@@ -109,7 +112,7 @@ TABLES = ("records", "audio", "events", "state", "idle_questions", "activity", "
           "launches", "launch_items", "resume_offers", "web_tabs",
           "decisions", "suggestions", "routines",
           "judgments", "companions", "llm_calls", "title_answers", "title_cache", "reviews",
-          "labels", "eval_answers", "env_removed", "similar_asks", "routine_auto")
+          "labels", "eval_answers", "env_removed", "similar_asks", "routine_auto", "day_plans")
 # 앞뒤나 LLM 으로 정한 틱은 작업 환경(20)에 쓰지 않는다.
 _NOT_GUESSED = ("ts NOT IN (SELECT ts FROM judgments WHERE source IN ('llm', 'neighbor'))")
 # 할 일과 LMS 내용. 기본 wipe 는 남기고 wipe --all 만 지운다.
@@ -617,6 +620,16 @@ class Store:
                 for table, old, new in changes:
                     self._db.execute(f"UPDATE {table} SET title = ? WHERE title = ?", (new, old))
             self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+    def day_plan(self, day) -> dict | None:
+        rows = self._rows("SELECT * FROM day_plans WHERE day = ?", (day,))
+        return {**rows[0], "items": json.loads(rows[0]["items"])} if rows else None
+
+    def save_day_plan(self, day, version, state, items) -> dict:
+        with self._lock, self._db:
+            self._db.execute("INSERT OR REPLACE INTO day_plans VALUES (?, ?, ?, ?)",
+                             (day, version, state, json.dumps(items, ensure_ascii=False)))
+        return {"day": day, "version": version, "state": state, "items": items}
 
     def routine_auto(self) -> set[int]:
         """"자동으로 켜기"를 고른 반복 일."""
