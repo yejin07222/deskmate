@@ -64,8 +64,9 @@ def test_icon_choice(app, store, data_dir):
 
 def test_settings_two_sections(app):
     text = request(app, "GET", "/settings")[2].decode("utf-8")
-    assert "<h3>트레이 아이콘</h3>" in text and "<h3>미니 아이콘</h3>" in text
-    assert "<h3>DeskMate 아이콘</h3>" not in text
+    assert '<span class="name">트레이 아이콘</span>' in text
+    assert '<span class="name">미니 아이콘</span>' in text
+    assert "DeskMate 아이콘" not in text
     for action in ("/appicon", "/appicon/reset", "/miniicon", "/miniicon/reset"):
         assert f'action="{action}"' in text
     assert text.count('type="file"') >= 2
