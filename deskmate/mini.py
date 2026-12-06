@@ -39,6 +39,45 @@ def timer_text(store, now) -> str:
     return f"{seconds // 3600:02d}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
 
 
+BADGE_COLOR = "#9a4f47"  # 마감 표시의 탁한 빨강
+LINE_MAX = 24
+NORMAL_LINE_SEC = 10
+
+
+def _pending(store, now) -> list[dict]:
+    from . import coach
+
+    return coach.open_suggestions(store, now)  # 최근 것부터, 15분 규칙. 읽기만 한다
+
+
+def badge(store, now) -> int:
+    """답을 기다리는 제안·질문 수."""
+    return len(_pending(store, now))
+
+
+def badge_text(count) -> str:
+    return "" if count <= 0 else str(count) if count < 10 else "9+"
+
+
+def ask_line(store, now) -> str:
+    """타이머 자리에 보일 가장 최근 제안 한 줄. 조용히는 없고, 보통은 10초, 빡빡하게는 답할 때까지."""
+    from . import coach
+
+    pending = _pending(store, now)
+    level = coach.level(store)
+    if not pending or level == "quiet":
+        return ""
+    row = pending[0]
+    if level == "normal" and (now - from_text(row["ts"])).total_seconds() >= NORMAL_LINE_SEC:
+        return ""
+    line = row["message"].splitlines()[0]
+    return line if len(line) <= LINE_MAX else line[:LINE_MAX - 1] + "…"
+
+
+def label_text(store, now) -> str:
+    return ask_line(store, now) or timer_text(store, now)
+
+
 def icon_path(store) -> Path:
     """내가 고른 아이콘(상태 점이 들어 있다). 없으면 기본 트레이 아이콘."""
     name = state(store)
@@ -117,6 +156,8 @@ def _run(parent) -> int:
     size = round(SIZE * root.winfo_fpixels("1i") / 96)
     picture = tkinter.Label(root, bg=key, bd=0)
     picture.pack()
+    number = tkinter.Label(root, bg=BADGE_COLOR, fg="#fcfdfc", bd=0, padx=4,
+                           font=("Malgun Gothic", 8, "bold"))
     timer = tkinter.Label(root, bg="#3a3532", fg="#fcfdfc", bd=0, padx=4,
                           font=("Malgun Gothic", 8))
     pos = load_pos(data) or (root.winfo_screenwidth() - size - 40,
@@ -135,12 +176,18 @@ def _run(parent) -> int:
                                                                        Image.LANCZOS))
             picture.configure(image=photo)
             current = stamp
-        text = timer_text(store, clock.now())
+        text = label_text(store, clock.now())
         if text:
             timer.configure(text=text)
             timer.pack()
         else:
             timer.pack_forget()
+        count = badge_text(badge(store, clock.now()))
+        if count:
+            number.configure(text=count)
+            number.place(relx=1.0, x=-2, y=2, anchor="ne", in_=picture)
+        else:
+            number.place_forget()
 
     def refresh():
         nonlocal shown
@@ -180,7 +227,7 @@ def _run(parent) -> int:
         else:
             winapi.show_window(web.PAGE_TITLE)
 
-    for widget in (root, picture, timer):
+    for widget in (root, picture, timer, number):
         widget.bind("<ButtonPress-1>", press)
         widget.bind("<B1-Motion>", motion)
         widget.bind("<ButtonRelease-1>", release)
