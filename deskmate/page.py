@@ -113,6 +113,13 @@ button.seg{border:2px solid var(--border);border-left-width:0;background:var(--b
 color:var(--text);padding:3px 8px;font-size:14px}
 .seg form:first-child button.seg{border-left-width:2px}
 button.seg.on{background:var(--button);color:var(--button_text)}
+.themes{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.themes form{margin:0}
+button.swatch{display:flex;flex-direction:column;width:64px;padding:2px;background:none;
+border:2px solid transparent;color:var(--text)}
+button.swatch.on{border:2px solid var(--border)}
+.band{display:block;height:8px;border:1px solid var(--line)}
+.swatch{font-size:11px;text-align:center;white-space:nowrap}
 .month td{height:auto}
 .daylink{display:block;color:inherit;text-decoration:none;padding:2px;min-height:30px}
 .pips{display:flex;flex-wrap:wrap;gap:2px;align-items:center;min-height:10px;margin-top:2px}
@@ -140,8 +147,15 @@ table{border-collapse:collapse;font-size:13px}
 pre{white-space:pre-wrap;font-size:13px}
 """
 _WIDTHS = "".join(f".w{n}{{width:{n}%}}" for n in range(101))
-STYLE = "".join(f"\nbody[data-theme={name}]{{{_variables(values)}}}"
-                for name, (_, values) in THEMES.items()) + _LAYOUT + _WIDTHS
+# 색 견본은 다른 테마의 색도 보여야 하므로, 모든 테마의 바탕·제목 줄·버튼 색을 변수로도 둔다.
+_SWATCH_VARS = "".join(f"--{name}-{part}:{values[key]};" for name, (_, values) in THEMES.items()
+                       for part, key in (("bg", "bg"), ("title", "title"), ("button", "button")))
+_SWATCHES = "".join(
+    f'\nbutton.swatch[aria-label="{label}"] .b{n}{{background:var(--{name}-{part})}}'
+    for name, (label, _) in THEMES.items()
+    for n, part in ((1, "bg"), (2, "title"), (3, "button")))
+STYLE = "".join(f"\nbody[data-theme={name}]{{{_variables(values)}{_SWATCH_VARS}}}"
+                for name, (_, values) in THEMES.items()) + _LAYOUT + _SWATCHES + _WIDTHS
 
 
 # 타이머는 서버와 브라우저의 시계 차이를 타지 않게 지난 초에서 이어 센다.

@@ -1106,9 +1106,12 @@ class App:
             ai += f" · 마지막 오류 {html.escape(error)}"
         # 켜짐 = 기록 중. 끄면 일시정지(/pause on=1)
         pause = self._switch("/pause", "기록", not paused, invert=True)
-        themes = "".join(self._form("/theme", label, name=name)
-                         for name, (label, _) in page.THEMES.items())
-        themes = f"<h3>색 테마: {page.THEMES[self._theme()][0]}</h3>{themes}"
+        themes = "".join(
+            self._form("/theme", '<i class="band b1"></i><i class="band b2"></i>'
+                                 f'<i class="band b3"></i>{label}',
+                       style="swatch on" if name == self._theme() else "swatch", aria=label,
+                       name=name) for name, (label, _) in page.THEMES.items())
+        themes = f'<div class="row"><span class="name">색 테마</span><span class="themes">{themes}</span></div>'
         links = "".join(f'<li><a href="{path}">{name}</a></li>' for path, name in (
             ("/decisions", "결정 기록"), ("/label", "정답 붙이기"),
             ("/help/hotkeys", "단축키 안내"), ("/help/records", "무엇을 기록하나요"),
