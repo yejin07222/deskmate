@@ -61,6 +61,6 @@ def test_look():
 
     assert all(values["off"] == "#c9c3bc" for _, values in page.THEMES.values())
     rules = dict(re.findall(r"(\.switch[^{,]*)\{([^}]*)\}", page.STYLE))
-    assert "2px solid var(--border)" in rules[".switch"]
+    assert "2px solid var(--border)" in rules[".switch .track"]
     assert "var(--off)" in rules[".switch .track"] and "var(--button)" in rules[".switch.on .track"]
     assert "knob" in page.STYLE and " style=" not in page.STYLE
