@@ -384,9 +384,7 @@ class App:
                     f'<span class="note">{" · ".join(notes)}</span></div>{button}</li>')
 
         def done_form(on):
-            return (f'<p class="sub">완료 보기: {"켜짐" if on else "꺼짐"}</p>'
-                    + self._form("/calendar/done", "끄기" if on else "켜기",
-                                 on="0" if on else "1", back=back))
+            return self._switch("/calendar/done", "완료 보기", on, back=back)
 
         return self._document(views.month_page(self.store, self.cfg, now, year, month, selected,
                                                show_done, row, done_form)
@@ -531,6 +529,19 @@ class App:
         if name not in page.THEMES:
             return self._reply(400, "없는 테마")
         self.store.set_setting("theme", name)
+
+    def _switch(self, path, name, on, invert=False, **more) -> str:
+        """켜기/끄기: 이름과 스위치가 한 버튼이라 어디를 눌러도 바뀐다. 누르면 반대 값(on)을 보낸다.
+
+        invert: 보내는 on 이 스위치와 같은 뜻이 아닐 때(일시정지: 켜짐=기록 중, on=1 이 일시정지).
+        """
+        hidden = "".join(
+            f'<input type="hidden" name="{key}" value="{html.escape(str(value))}">'
+            for key, value in {"token": self.token, "on": "1" if on == invert else "0", **more}.items())
+        return (f'<form method="post" action="{path}">{hidden}'
+                f'<button class="switch{" on" if on else ""}" role="switch" '
+                f'aria-checked="{"true" if on else "false"}"><span class="name">{name}</span>'
+                '<span class="track"><i class="knob"></i></span></button></form>')
 
     def _form(self, path, label, inputs="", style="", aria="", values=None, **more):
         hidden = "".join(
@@ -1093,8 +1104,8 @@ class App:
         ai += f" · {html.escape(self.cfg.llm_provider)}"
         if error:
             ai += f" · 마지막 오류 {html.escape(error)}"
-        pause = self._form("/pause", "다시 기록" if paused else "일시정지",
-                           on="0" if paused else "1")
+        # 켜짐 = 기록 중. 끄면 일시정지(/pause on=1)
+        pause = self._switch("/pause", "기록", not paused, invert=True)
         themes = "".join(self._form("/theme", label, name=name)
                          for name, (label, _) in page.THEMES.items())
         themes = f"<h3>색 테마: {page.THEMES[self._theme()][0]}</h3>{themes}"
@@ -1115,8 +1126,7 @@ class App:
 
     def _mini_forms(self) -> str:
         on = mini.on_top(self.store)
-        return (f"<h3>미니 아이콘 항상 맨 앞에: {'켜짐' if on else '꺼짐'}</h3>"
-                + self._form("/mini/top", "끄기" if on else "켜기", on="0" if on else "1"))
+        return self._switch("/mini/top", "미니 아이콘 항상 맨 앞에", on)
 
     def _view_forms(self) -> str:
         buttons = "".join(self._form("/view", label, view=name)

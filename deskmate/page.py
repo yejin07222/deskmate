@@ -4,16 +4,16 @@ import hashlib
 
 # 색만 다르다. 배치와 글꼴은 같다. 새 창도 같은 틀을 쓰면 그대로 적용된다.
 _KEYS = ("bg", "text", "sub", "title", "title_text", "button", "button_text", "panel", "line",
-         "hover", "border", "shadow", "urgent")
+         "hover", "border", "shadow", "urgent", "off")
 THEMES = {name: (label, dict(zip(_KEYS, colors.split()))) for name, label, colors in (
     ("mint", "민트회색", "#fcfdfc #302c29 #8f8780 #7a828b #fcfdfc #8fb8aa #12302a #dfece7 "
-                         "#e3ece8 #f1f5f3 #3a3532 #3a3532 #8e463f"),
+                         "#e3ece8 #f1f5f3 #3a3532 #3a3532 #8e463f #c9c3bc"),
     ("ash", "애쉬그레이", "#efefec #302c29 #77746f #6b6b68 #fcfdfc #8f9e98 #151d1a #e0e2de "
-                          "#d9dbd7 #e6e7e3 #3a3a38 #3a3a38 #8a3f38"),
+                          "#d9dbd7 #e6e7e3 #3a3a38 #3a3a38 #8a3f38 #c9c3bc"),
     ("lime", "블랙+라임", "#232323 #e4e4e2 #a5a5a1 #0d0d0d #e4e4e2 #a9b27c #1c1c1b #30332a "
-                          "#3a3a38 #2d2d2c #77776f #000000 #ff9a8f"),
+                          "#3a3a38 #2d2d2c #77776f #000000 #ff9a8f #c9c3bc"),
     ("cream", "크림", "#fffaf3 #302c29 #87796c #8a7563 #fffaf3 #b06026 #ffffff #f8ead9 "
-                      "#f0e4d6 #fbf1e5 #4a3d33 #4a3d33 #a3362b"))}
+                      "#f0e4d6 #fbf1e5 #4a3d33 #4a3d33 #a3362b #c9c3bc"))}
 
 
 def _variables(values):
@@ -98,6 +98,14 @@ button.icon{width:100%;border:0;background:none;padding:2px}
 table.month{width:100%;table-layout:fixed}
 .month th,.month td{border:1px solid var(--line);padding:1px;vertical-align:top;
 overflow:hidden;font-size:11px}
+.switch{display:flex;align-items:center;justify-content:space-between;width:100%;gap:8px;
+border:0;background:none;padding:4px 0;font-size:15px;color:var(--text);text-align:left}
+.switch .track{flex:none;position:relative;width:40px;height:20px;border:2px solid var(--border);
+background:var(--off)}
+.switch.on .track{background:var(--button)}
+.switch .knob{position:absolute;top:2px;left:2px;width:12px;height:12px;background:var(--border)}
+.switch.on .knob{left:20px;background:var(--button_text)}
+.switch form,form:has(>.switch){margin:0}
 .month td{height:auto}
 .daylink{display:block;color:inherit;text-decoration:none;padding:2px;min-height:30px}
 .pips{display:flex;flex-wrap:wrap;gap:2px;align-items:center;min-height:10px;margin-top:2px}
