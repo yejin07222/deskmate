@@ -741,7 +741,9 @@ class App:
         met = recommended is not None and today_sec >= recommended and not todo.done
         week_total = self._goal_note(todo, spent) + week_total
         button = ""
-        if not todo.done:
+        if todo.key == current and not todo.done:  # 하는 중: 누르면 끝내기와 같다
+            button = self._form("/finish", "하는 중", style="go on", key=todo.key)
+        elif not todo.done:
             path, label = (("/resume", "이어하기") if todo.key == resuming
                            else ("/start", "시작"))
             button = self._form(path, label, style="go", key=todo.key)
