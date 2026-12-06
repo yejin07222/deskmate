@@ -162,6 +162,7 @@ def test_resume_row_first(app, store, clock):
 def test_buttons_not_lost(app, store, data_dir, clock):
     """U-3"""
     key = add_todo(store)
+    add_todo(store, "가짜 다른 일")  # 하는 일 줄에는 [시작]이 없으므로 시작할 일이 하나 더 있어야 한다
     start(store, key, clock)
     seed_routine(data_dir)
     main, settings = page(app), page(app, "/settings")
