@@ -1,7 +1,7 @@
-"""아이콘 줄 (PLAN.md ⑩-4). 미리보기, [바꾸기](바로 파일 고르기), [되돌리기].
+"""아이콘 줄 (PLAN.md ⑩-4, ⑩-10). 미리보기, [바꾸기](DeskMate가 여는 열기 창), [되돌리기].
 
 약속: <div class="row iconrow"><img class="pic" src="/preview/tray|mini?v=N" alt=""><span class="name">이름</span>
-<span class="acts"> 올리기 폼(<label class="btn">바꾸기<input type="file" hidden data-auto>) + 되돌리기 폼.
+<span class="acts"> [바꾸기] 폼(POST /appicon/pick, /miniicon/pick) + 되돌리기 폼. 파일 칸은 없다.
 GET /preview/tray, /preview/mini 는 지금 아이콘 그림.
 """
 import re
@@ -23,10 +23,9 @@ def test_rows(app, data_dir):
     text = get(app)
     for name, action in (("트레이 아이콘", "/appicon"), ("미니 아이콘", "/miniicon")):
         src, acts = row(text, name)
-        assert f'<form method="post" action="{action}" enctype="multipart/form-data">' in acts
-        assert re.search(r'<label class="btn">바꾸기<input type="file" name="file" '
-                         r'accept="\.png,\.jpg,\.jpeg" hidden data-auto></label>', acts)
-        assert ">바꾸기</button>" not in acts and 'required' not in acts
+        form = re.search(rf'<form method="post" action="{action}/pick">(.*?)</form>', acts, re.S)
+        assert form and ">바꾸기</button>" in form[1]
+        assert 'type="file"' not in acts and "data-auto" not in acts
         assert f'action="{action}/reset"' in acts and ">되돌리기</button>" in acts
         status, headers, body = request(app, "GET", src)
         assert status == 200 and headers["Content-Type"] in ("image/png", "image/x-icon") and body
@@ -47,8 +46,8 @@ def test_preview_follows_choice(app, data_dir, store):
     assert request(app, "GET", "/preview/other")[0] == 404
 
 
-def test_picking_uploads_at_once():
+def test_no_auto_upload_script():
     from deskmate import page
 
-    assert "data-auto" in page.SCRIPT and "form.submit()" in page.SCRIPT
+    assert "data-auto" not in page.SCRIPT
     assert page.POLICY.count(page._hash(page.SCRIPT)) == 1

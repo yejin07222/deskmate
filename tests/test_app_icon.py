@@ -73,7 +73,7 @@ def test_reset(app, store, clock, data_dir):
 
 def test_settings_forms(app):
     text = request(app, "GET", "/settings")[2].decode("utf-8")
-    assert 'action="/appicon"' in text and 'action="/appicon/reset"' in text
+    assert 'action="/appicon/pick"' in text and 'action="/appicon/reset"' in text
 
 
 @pytest.mark.parametrize("data", [b"not a picture", picture(fmt="GIF"),

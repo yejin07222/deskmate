@@ -67,9 +67,9 @@ def test_settings_two_sections(app):
     assert '<span class="name">트레이 아이콘</span>' in text
     assert '<span class="name">미니 아이콘</span>' in text
     assert "DeskMate 아이콘" not in text
-    for action in ("/appicon", "/appicon/reset", "/miniicon", "/miniicon/reset"):
+    for action in ("/appicon/pick", "/appicon/reset", "/miniicon/pick", "/miniicon/reset"):
         assert f'action="{action}"' in text
-    assert text.count('type="file"') >= 2
+    assert 'type="file"' not in text
 
 
 @pytest.mark.parametrize("data", [b"not a picture", picture(fmt="GIF"),
