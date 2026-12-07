@@ -1748,3 +1748,16 @@ LLM 없이 규칙으로 만든다. 평가 기준 1~5는 `suggestions`, `routines
 - 제안의 [지금 시작]이나 목록 [시작]으로 수락한 제안은, 5분 안에 [취소]하면 그 제안 반응에 "수락 후 취소" 표시(`suggestion_cancelled`)를 남긴다. 반응(accept) 글자는 그대로 둔다.
 - 기준 5 집계(`suggestion_outcomes`)에서는 표시된 제안을 수락에도 거절에도 넣지 않고 전체·앞 10번·뒤 10번에서도 뺀다. 결과에 `cancelled`(뺀 개수)를 따로 돌려주고, eval 보고서 5번 표에 "수락 후 취소(뺌)" 칸으로 보인다.
 - 합격 기준(`tests/test_cancel_suggestion.py`): 1. 취소하면 그 제안에 표시. 2. 취소하지 않은 제안과 5분 지난 시작은 표시 없음. 3. outcomes 의 total·accept 에서 빠지고 cancelled 가 센다. 4. 보고서에 개수. 
+
+### ⑩-10 아이콘 [바꾸기]를 DeskMate가 여는 "열기" 창으로
+- 증상: 설정의 트레이·미니 아이콘 [바꾸기], 할 일 편집 칸의 [아이콘 바꾸기]를 눌러도 파일 고르는 창이 뜨지 않는다.
+- 원인(실제 Edge 앱 창, 전용 프로필에서 재현): Edge 콘솔에 `File chooser dialog was suppressed because the top-level window size is smaller than the minimum required size (400x300).` 앱 창 너비가 360(논리 픽셀)이라 Edge가 모든 파일 칸의 창을 막는다. 숨은 파일 칸을 라벨로 누르는 방식도, 보이는 파일 칸을 직접 누르는 방식도 같다. 스크립트 오류와 새로 고침은 없었다(클릭은 파일 칸까지 전달됨). 같은 페이지를 너비 420으로 띄우면 지금 방식 그대로 창이 뜬다.
+- 고침: 창 크기와 상관없게, 파일 칸을 쓰지 않는다. [바꾸기]는 보통 버튼 폼이고 누르면 DeskMate(서버)가 윈도우 "열기" 창(png·jpg 거르개, 주인 창은 DeskMate 앱 창)을 띄워 고른 파일을 읽어 지금과 같은 방법으로 저장한다. 창을 닫으면(취소) 아무것도 바꾸지 않는다.
+  - `POST /appicon/pick`, `POST /miniicon/pick` (token) → 설정으로 돌아옴.
+  - `POST /icon/pick` (token, key, original=1 선택) → 목록으로, 그 할 일 편집 칸이 열린 채.
+  - `web.App(..., pick=)`: `pick()` → 고른 파일 내용(bytes) 또는 `None`(취소). 없으면 503. 토큰이 틀리거나 모르는 할 일이면 창을 띄우지 않는다.
+  - 화면에 `type="file"`이 없다. 자동 올림 스크립트(`data-auto`)는 뺀다. 기존 multipart 올리기 주소(`/appicon`, `/miniicon`, `/icon`)는 그대로 둔다.
+- 바꾸는 기존 기대값(이번 요청에서 방식 변경을 맡김): `test_ui_iconrow`(라벨 안 숨은 파일 칸·`data-auto` → [바꾸기] 버튼 폼), `test_mini_icon_files::test_settings_two_sections`(`type="file"` 2개 이상 → 없음, 액션 이름), `test_app_icon::test_settings_forms`(액션 이름).
+
+#### 합격 기준 (`tests/test_icon_pick.py` + 바꾼 기존 테스트)
+1. 설정 두 줄과 할 일 편집 칸의 버튼이 `/appicon/pick`·`/miniicon/pick`·`/icon/pick` 폼이고 화면에 파일 칸이 없다. 2. 누르면 `pick`이 한 번 불리고 고른 그림이 저장된다(트레이 `app_rec.ico`, 미니 `mini_rec.png`, 할 일 아이콘·원본 그대로). 3. 취소(`None`)면 파일이 생기지 않고 303. 4. 그림이 아니면 400, 5MB 넘으면 413. 5. 토큰 틀림 403·모르는 할 일 404이고 그때 `pick`을 부르지 않는다. 6. `pick`이 없으면 503. 7. *수동:* 실제 360 너비 앱 창에서 [바꾸기] → "열기" 창이 뜨고, 고르면 미리보기가 바뀐다.
