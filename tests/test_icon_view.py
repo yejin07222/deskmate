@@ -45,7 +45,7 @@ def test_view_is_kept(app, store, clock):
         assert "&lt;아이콘&gt;" in cell and f'src="/icon/{key}' in cell
         assert 'action="/start"' in cell and f'value="{key}"' in cell
         assert [g for g in re.findall(r'data-group="(\w+)"', text)] == ["today", "week", "long"]
-        assert 'action="/icon"' in text and 'enctype="multipart/form-data"' in text
+        assert 'action="/icon/pick"' in text and 'type="file"' not in text  # PLAN.md ⑩-10
     assert post(app, "/start", key=key) == 303 and started(store) == key
     assert "하는 중" in re.search(r'<li class="cell.*?</li>', page(app), re.S)[0]
     assert post(app, "/view", view="list") == 303 and 'class="cell' not in page(app)
