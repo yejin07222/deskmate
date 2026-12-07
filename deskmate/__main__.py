@@ -180,12 +180,13 @@ def _start_web(cfg, store, clock, log, reader, llm_on=None):
     # 최근 파일 읽기가 동작하므로, 서버 스레드를 띄우기 전에 여기서 불러온다.
     import comtypes
 
-    from . import winapi
+    from . import filepick, images, winapi
 
     app = web.App(store, cfg, clock, launcher.os_open,
                   lambda: winapi.list_windows(web.PAGE_TITLE),
                   resolve=lambda: history.resolve(store, cfg, clock.now()),
-                  playing=reader.sessions, llm_on=llm_on)
+                  playing=reader.sessions, llm_on=llm_on,
+                  pick=lambda: filepick.pick_image(web.PAGE_TITLE, images.MAX_FILE))
     try:
         server = web.make_server(app, cfg.web_port)
     except (OSError, OverflowError) as e:

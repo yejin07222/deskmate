@@ -81,7 +81,8 @@ def short_course(name: str) -> str:
 
 class App:
     def __init__(self, store, cfg, clock, opener, list_windows, resolve=None, playing=None,
-                 llm_on=None, config_path=CONFIG_PATH):
+                 llm_on=None, config_path=CONFIG_PATH, pick=None):
+        self.pick = pick  # () -> 고른 그림 파일 내용 | None(닫음). DeskMate 가 띄우는 열기 창
         self.llm_on = llm_on  # 로컬 AI 를 쓸 수 있는지. 모르면 None
         self.config_path = config_path  # 열기만 하고 읽지 않는다
         self.resolve = resolve  # 열기 전에 주소를 찾는다
@@ -129,6 +130,7 @@ class App:
             return self._icon(path.removeprefix("/icon/").partition("?")[0])
         posts = {"/appicon": self._set_app_icon, "/appicon/reset": self._reset_app_icon,
                  "/miniicon": self._set_mini_icon, "/miniicon/reset": self._reset_mini_icon,
+                 "/appicon/pick": self._pick, "/miniicon/pick": self._pick, "/icon/pick": self._pick,
                  "/view": self._view, "/icon": self._set_icon, "/icon/reset": self._reset_icon,
                  "/start": self._open, "/resume": self._open, "/react": self._react,
                  "/level": self._level, "/routine": self._routine, "/routine/mode": self._routine_mode,
@@ -161,14 +163,14 @@ class App:
         try:
             refused = posts[path](path, fields, self.clock.now())
             if not refused and path in ("/rename", "/goal", "/env/remove", "/env/restore",
-                                    "/icon", "/icon/reset", "/routine/mode"):
+                                    "/icon", "/icon/pick", "/icon/reset", "/routine/mode"):
                 self._editing = fields.get("key", "")
         except Exception as e:  # 문구에는 경로나 제목이 섞일 수 있어 종류만 남긴다
             self.store.add_event(self.clock.now(), "web_error", type(e).__name__)
             return self._reply(500, f"처리하지 못했어요 (오류: {type(e).__name__})")
         back = "/label" if path.startswith("/label") else "/"
         if path in ("/pause", "/config", "/theme", "/view", "/mini/top", "/appicon", "/appicon/reset",
-                    "/miniicon", "/miniicon/reset") or fields.get("back") == "settings":
+                    "/appicon/pick", "/miniicon", "/miniicon/reset", "/miniicon/pick") or fields.get("back") == "settings":
             back = "/settings"
         where = fields.get("back", "")
         shown = where.removeprefix("calendar/")
@@ -438,6 +440,24 @@ class App:
         except ValueError:
             return self._reply(400, "png나 jpg 그림만 받아요.")
 
+    def _pick(self, path, fields, now):
+        """[바꾸기]: DeskMate 가 열기 창을 띄워 고른 그림을 올리기와 같은 방법으로 저장한다.
+
+        Edge 는 400보다 좁은 창에서 파일 칸의 창을 막아서, 화면에는 파일 칸을 두지 않는다.
+        """
+        if path == "/icon/pick" and not self._known(fields.get("key", "")):
+            return self._reply(404, "목록에 없는 할 일이에요.")
+        if self.pick is None:
+            return self._reply(503, "파일 고르는 창을 열 수 없어요.")
+        data = self.pick()
+        if data is None:
+            return None  # 창을 닫음: 바꾸지 않는다
+        if len(data) > images.MAX_FILE:
+            return self._reply(413, "5MB가 넘는 파일은 받지 않아요.")
+        save = {"/appicon/pick": self._set_app_icon, "/miniicon/pick": self._set_mini_icon,
+                "/icon/pick": self._set_icon}[path]
+        return save(path, {**fields, "file": data}, now)
+
     def _reset_mini_icon(self, path, fields, now):
         images.remove_mini(self.store.icons_dir)
 
@@ -485,13 +505,8 @@ class App:
         images.remove_todo(self.store.icons_dir, key)
 
     def _icon_forms(self, key) -> str:
-        hidden = (f'<input type="hidden" name="token" value="{self.token}">'
-                  f'<input type="hidden" name="key" value="{html.escape(key)}">')
-        return ('<form method="post" action="/icon" enctype="multipart/form-data">'
-                f'{hidden}<input type="file" name="file" accept=".png,.jpg,.jpeg" required '
-                'aria-label="아이콘 사진">'
-                '<label><input type="checkbox" name="original" value="1"> 원본 그대로</label>'
-                '<button>아이콘 바꾸기</button></form>'
+        original = '<label><input type="checkbox" name="original" value="1"> 원본 그대로</label>'
+        return (self._form("/icon/pick", "아이콘 바꾸기", inputs=original, key=key)
                 + self._form("/icon/reset", "기본으로 되돌리기", key=key))
 
     def _cell(self, todo, current, resuming):
@@ -1165,13 +1180,10 @@ class App:
             for name, label in (("list", "목록"), ("icon", "아이콘"))])
 
     def _icon_row(self, title, which, route) -> str:
-        """미리보기, 이름, [바꾸기](누르면 바로 파일 고르는 창), [되돌리기]."""
+        """미리보기, 이름, [바꾸기](누르면 DeskMate 가 여는 열기 창), [되돌리기]."""
         return (f'<div class="row iconrow"><img class="pic" src="{self._preview_url(which)}" alt="">'
                 f'<span class="name">{title}</span><span class="acts">'
-                f'<form method="post" action="{route}" enctype="multipart/form-data">'
-                f'<input type="hidden" name="token" value="{self.token}">'
-                '<label class="btn">바꾸기<input type="file" name="file" '
-                'accept=".png,.jpg,.jpeg" hidden data-auto></label></form>'
+                + self._form(f"{route}/pick", "바꾸기", style="go")
                 + self._form(f"{route}/reset", "되돌리기") + "</span></div>")
 
     def _app_icon_forms(self) -> str:

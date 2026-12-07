@@ -125,8 +125,6 @@ button.swatch.on{border:2px solid var(--border)}
 .pic{width:32px;height:32px;image-rendering:pixelated;border:2px solid var(--line)}
 .acts{display:flex;gap:6px;align-items:center}
 .acts form{margin:0}
-.btn{display:inline-block;border:2px solid var(--border);padding:3px 8px;font-size:14px;
-background:var(--button);color:var(--button_text);cursor:pointer}
 main>.group{margin:10px -8px 6px}
 button.go.on{border:2px solid var(--border);background:var(--panel);color:var(--text)}
 .month td{height:auto}
@@ -174,8 +172,6 @@ const t=document.getElementById("timer");
 if(t){const b=Date.now()-t.dataset.sec*1000;setInterval(()=>{
 const n=Math.floor((Date.now()-b)/1000);
 t.textContent=[n/3600,n/60%60,n%60].map(v=>String(Math.floor(v)).padStart(2,"0")).join(":")},1000)}
-document.addEventListener("change",e=>{const i=e.target;
-if(i.matches&&i.matches("input[data-auto]")&&i.files.length)i.form.submit()});
 const s=document.body.dataset.state;
 if(s)setInterval(async()=>{
 if(document.querySelector("details[open]")||/^(INPUT|SELECT)$/.test(document.activeElement.tagName))return;
