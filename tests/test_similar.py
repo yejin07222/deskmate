@@ -25,7 +25,7 @@ def files(store, key):
 
 
 @pytest.mark.parametrize("name, expected", [
-    ("커미션-가짜님", "커미션"), ("영어공부-day1", "영어공부"), ("Homework 12", "homework"),
+    ("과제-1", "과제"), ("영어공부-day1", "영어공부"), ("Homework 12", "homework"),
     ("week14", "week"), ("CS101-과제", "cs101"), ("7", "")])
 def test_stem(name, expected):
     from deskmate import similar
@@ -34,11 +34,11 @@ def test_stem(name, expected):
 
 
 def test_yes_inherits(app, store, clock):
-    old = add_todo(store, "커미션-가짜갑")
+    old = add_todo(store, "과제-1")
     learn(store, old, "fake_old.psd", clock)
-    new = add_todo(store, "커미션-가짜을")
+    new = add_todo(store, "과제-2")
     status, text = press(app, new)
-    assert status == 200 and "비슷해 보여요" in text and "커미션-가짜갑" in text
+    assert status == 200 and "비슷해 보여요" in text and "과제-1" in text
     assert 'value="yes"' in text and 'value="no"' in text and started(store) is None
     assert press(app, new, similar="yes")[0] == 303
     assert started(store) == new and files(store, new) == ["fake_old.psd"]
