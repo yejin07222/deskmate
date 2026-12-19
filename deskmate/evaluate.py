@@ -129,6 +129,7 @@ def _routine(store) -> dict:
 
 def report(store, cfg, now) -> dict:
     return {"classification": _classification(store, cfg),
+            "sample": labels.summary(store),
             "environment": _environment(store, now),
             "resume": _resume(store, now),
             "routine": _routine(store),
@@ -200,6 +201,31 @@ def _table(head, rows) -> list[str]:
             for row in (head, ["---"] * len(head), *rows)]
 
 
+_CATEGORY_NAMES = {"study": "공부", "rest": "휴식", "away": "자리 비움", "task": "할 일"}
+
+
+def _sample_lines(sample) -> list[str]:
+    """정답 붙이기 표본을 뽑은 방법과 칸별 개수. 창 제목·할 일 이름은 없다."""
+    if not sample:
+        return []
+    if sample["period"]:
+        since, until = sample["period"]
+        lines = [f"표본 기간: {since:%Y-%m-%d %H:%M} ~ {until:%Y-%m-%d %H:%M} "
+                 f"(만든 날 포함 최근 {sample['days']}일)",
+                 f"뽑는 방법: 6시간대 × 최종 분류 칸에 고르게, 칸 안에서는 날짜를 돌아가며 무작위"
+                 f"(시드 {sample['seed']}), 같은 창은 {sample['apart_min']}분 이상 떨어져야 다시 뽑음. "
+                 "기록 제외 틱과 DeskMate 자기 창 틱은 뺌. 빈 칸은 다른 칸에서 채움."]
+    else:
+        lines = ["표본 기간: 기록 없음 (예전 방식 표본)"]
+    lines += [f"모름 {sample['skipped']}개 (정답에서 빼고 같은 기간에서 새로 뽑아 채움)", "", "칸별 개수", ""]
+    rows = []
+    for cell, got in sample["cells"].items():
+        hour, _, category = cell.partition("/")
+        name = f"{int(hour) * 6}~{int(hour) * 6 + 6}시 / {_CATEGORY_NAMES.get(category, category)}"
+        rows.append((name, got["sampled"], got["labeled"], got["skipped"]))
+    return lines + _table(("칸(시간대 / 그때 분류)", "뽑힘", "정답", "모름"), rows)
+
+
 def render(report) -> str:
     c, e = report["classification"], report["environment"]
     r, y, s, v = (report[k] for k in ("resume", "routine", "suggestion", "review"))
@@ -211,6 +237,7 @@ def render(report) -> str:
     lines += _table(("방법", "표본 정확도", "시간 비율 가중", "답 없는 틱"),
                     [(name, _percent(got["accuracy"]), _percent(got["weighted"]), missing)
                      for name, got, missing in methods])
+    lines += ["", *_sample_lines(report.get("sample"))]
     lines += ["", "## 2 작업 환경: 비교", f"\"시작\" {e['launches']}번의 합.", ""]
     lines += _table(("방식", "빠뜨린 창", "필요 없던 창", "1분 안에 닫음"), [
         ("DeskMate", e["missed"], e["unneeded"], e["closed_fast"]),

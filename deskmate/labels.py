@@ -2,6 +2,7 @@
 import random
 from datetime import timedelta
 
+from .models import OWN
 from .privacy import has_excluded_word
 from .store import from_text, to_text
 from .todos import list_todos
@@ -10,6 +11,8 @@ SIZE = 200
 APART = timedelta(minutes=10)  # 같은 화면은 이만큼 떨어져야 다시 뽑는다
 CHOICES = ("study", "rest", "away")
 SKIP = "skip"
+DAYS = 3  # 표본을 만든 날 포함 최근 며칠에서 뽑는다
+SEED = 0
 
 
 def stratum(ts_text, category) -> str:
@@ -17,9 +20,24 @@ def stratum(ts_text, category) -> str:
     return f"{from_text(ts_text).hour // 6}/{category}"
 
 
-def _eligible(store, cfg) -> list[dict]:
+def period(store) -> tuple | None:
+    """표본을 뽑은 기간 (since, until). 예전 방식 표본이나 표본이 없으면 None."""
+    since, until = store.get_state("label_since"), store.get_state("label_until")
+    return (from_text(since), from_text(until)) if since and until else None
+
+
+def _period_for(now) -> tuple:
+    start = (now - timedelta(days=DAYS - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return start, now
+
+
+def _eligible(store, cfg, since=None, until=None) -> list[dict]:
+    """since·until 이 없으면(예전 방식 표본) 기간을 가리지 않는다."""
+    low = to_text(since) if since else ""
+    high = to_text(until) if until else "~"
     return [r for r in store.judged_all()
-            if r["category"] is not None and r["presence"] != "excluded"
+            if low <= r["ts"] <= high
+            and r["category"] is not None and r["presence"] != "excluded" and r["reason"] != OWN
             and not any(has_excluded_word(t, cfg.exclude_words) for t in (r["app"], r["title"]))]
 
 
@@ -51,12 +69,17 @@ def _take(queue, seen) -> dict | None:
     return None
 
 
-def make_sample(store, cfg, now, seed=0) -> int:
-    """이미 있으면 그대로 둔다. 200개를 못 채우면 만들지 않는다."""
+def make_sample(store, cfg, now, seed=SEED) -> int:
+    """최근 DAYS 일에서 뽑는다. 이미 있으면 그대로 둔다. 200개를 못 채우면 만들지 않는다.
+
+    예전 방식(기간 기록 없음) 표본에 정답이 하나도 없으면 버리고 새로 뽑는다.
+    """
     with store.locked():
-        if store.labels():
-            return len(store.labels())
-        rows = _eligible(store, cfg)
+        old = store.labels()
+        if old and (period(store) or any(i["category"] is not None for i in old)):
+            return len(old)
+        since, until = _period_for(now)
+        rows = _eligible(store, cfg, since, until)
         queues, seen, picked = _queues(rows, random.Random(seed)), {}, []
         while len(picked) < SIZE and queues:
             for cell in list(queues):
@@ -74,6 +97,9 @@ def make_sample(store, cfg, now, seed=0) -> int:
         for cell, _ in picked:
             sampled[cell] = sampled.get(cell, 0) + 1
         random.Random(seed).shuffle(picked)  # 칸 순서로 분류를 짐작하지 못하게
+        store.clear_labels()
+        store.set_state("label_since", to_text(since))
+        store.set_state("label_until", to_text(until))
         store.add_labels([(row["ts"], cell, population[cell] / sampled[cell])
                           for cell, row in picked])
         return len(picked)
@@ -81,6 +107,28 @@ def make_sample(store, cfg, now, seed=0) -> int:
 
 def items(store) -> list[dict]:
     return store.labels()
+
+
+def answered(store, back) -> dict | None:
+    """back 번째로 최근에 답한 항목 (1이 바로 전)."""
+    done = sorted((i for i in store.labels() if i["category"] is not None),
+                  key=lambda i: i["labeled_ts"], reverse=True)
+    return done[back - 1] if 0 < back <= len(done) else None
+
+
+def summary(store) -> dict:
+    """보고서용: 기간, 뽑는 방법, 칸별 뽑힘·정답·모름 수."""
+    cells = {}
+    for item in store.labels():
+        cell = cells.setdefault(item["stratum"], {"sampled": 0, "labeled": 0, "skipped": 0})
+        cell["sampled"] += 1
+        if item["category"] == SKIP:
+            cell["skipped"] += 1
+        elif item["category"] is not None:
+            cell["labeled"] += 1
+    return {"period": period(store), "days": DAYS, "seed": SEED, "apart_min": APART.seconds // 60,
+            "cells": dict(sorted(cells.items())),
+            "skipped": sum(c["skipped"] for c in cells.values())}
 
 
 def todos_at(store, ts) -> list:
@@ -118,16 +166,19 @@ def answer(store, cfg, ts, choice, now) -> bool:
 
 
 def _replace(store, cfg, cell):
-    """같은 칸에서 하나 더. 남은 것이 없으면 그대로."""
+    """같은 기간·같은 칸에서 하나 더. 칸이 비면 다른 칸에서, 모두 비면 그대로."""
     taken = store.labels()
     used = {i["ts"] for i in taken}
-    rows = _eligible(store, cfg)
+    rows = _eligible(store, cfg, *(period(store) or ()))
     seen = {}
     for row in rows:
         if row["ts"] in used:
             seen.setdefault((row["app"], row["title"]), []).append(from_text(row["ts"]))
     queue = _queues([r for r in rows if r["ts"] not in used], random.Random(len(taken)))
     row = _take(queue.get(cell, []), seen)
+    for other in sorted(queue):  # 같은 칸이 비었으면 다른 칸에서
+        row = row or _take(queue[other], seen)
     if row:
-        weight = next(i["weight"] for i in taken if i["stratum"] == cell)
+        cell = stratum(row["ts"], row["category"])
+        weight = next((i["weight"] for i in taken if i["stratum"] == cell), 1.0)
         store.add_labels([(row["ts"], cell, weight)])

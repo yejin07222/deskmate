@@ -115,6 +115,9 @@ class App:
                 return self._reply(200, self._calendar(*month))
             if day:
                 return self._reply(200, self._calendar(day.year, day.month, day))
+        if method == "GET" and path.startswith("/label?"):
+            back = parse_qs(urlsplit(path).query).get("back", [""])[0]
+            return self._reply(200, self._label_page(max(0, _number(back))))
         if method == "GET" and path in pages:
             return self._reply(200, pages[path]())
         if method == "GET" and path == "/state":
@@ -1251,57 +1254,84 @@ class App:
         if not labels.answer(self.store, self.cfg, ts, choice, now):
             return self._reply(400, "고를 수 없는 답")
 
-    def _label_page(self):
-        """하나씩 보여준다. 시스템의 분류는 보이지 않는다."""
+    def _label_page(self, back=0):
+        """하나씩 보여준다. 시스템의 분류, 그때 시작한 일, 칸 이름은 보이지 않는다.
+
+        back: N번째로 최근에 답한 틱을 다시 고른다 (백스페이스).
+        """
         items = labels.items(self.store)
         home = '<p><a href="/">← 돌아가기</a></p>'
-        if not items:
+        old = (items and labels.period(self.store) is None
+               and all(i["category"] is None for i in items))
+        if not items or old:
+            button = "최근 3일에서 새로 뽑기" if old else "표본 만들기"
             return self._document(
-                f"{home}<p>기록에서 {labels.SIZE}개를 뽑아 정답을 붙입니다.</p>"
-                f"{self._form('/label/sample', '표본 만들기')}")
-        done = [i for i in items if i["category"] not in (None, labels.SKIP)]
-        todo = next((i for i in items if i["category"] is None), None)
-        previous = None
-        for item in items:
-            if item is todo:
-                break
-            previous = item
-        body = f"{home}<p>{len(done)} / {labels.SIZE}</p>"
-        body += self._label_item(todo) if todo else "<p>모두 붙였어요.</p>"
-        if previous:
-            body += f"<h2>직전 답 고치기</h2>{self._label_item(previous)}"
+                f"{home}<p>최근 {labels.DAYS}일(오늘 포함) 기록에서 {labels.SIZE}개를 뽑아 "
+                f"정답을 붙입니다.</p>{self._form('/label/sample', button)}")
+        done = sum(i["category"] not in (None, labels.SKIP) for i in items)
+        if back > 0:
+            item = labels.answered(self.store, back)
+        else:
+            item = next((i for i in items if i["category"] is None), None)
+            item = item if done < labels.SIZE else None
+        body = f'{home}<p class="count">{done} / {labels.SIZE}</p>'
+        if item:
+            body += ("<p class=\"sub\">숫자 키로 고르면 바로 저장돼요. 0·스페이스는 모르겠음, "
+                     "백스페이스는 바로 전 것 다시 고르기.</p>" + self._label_item(item, back))
+        elif back > 0:
+            body += '<p>더 앞의 답이 없어요. <a href="/label">계속하기</a></p>'
+        else:
+            body += "<p>모두 붙였어요.</p>"
         return self._document(body)
 
-    def _label_item(self, item):
+    def _label_item(self, item, back=0):
         ts = from_text(item["ts"])
-        span = timedelta(minutes=2)
+        span = timedelta(minutes=5)
         records = self.store.records_between(ts - span, ts + span)
 
         def hidden(record):
-            return any(has_excluded_word(t, self.cfg.exclude_words)
-                       for t in (record.app, record.title))
+            return record.presence == "excluded" or any(
+                has_excluded_word(t, self.cfg.exclude_words) for t in (record.app, record.title))
 
-        def line(record):
-            text = f"{record.ts:%H:%M:%S} {record.app} · {record.title or ''}"
-            sound = ", ".join(a.app for a in record.audio)
-            return html.escape(text + (f" (소리: {sound})" if sound else ""))
+        def text(record):
+            if hidden(record):
+                return "(기록 제외)"
+            sound = ", ".join(a.app for a in record.audio
+                              if not has_excluded_word(a.app, self.cfg.exclude_words))
+            title = (record.title or "")[:60]
+            return f"{record.app} · {title}" + (f" (소리: {sound})" if sound else "")
 
-        around, last = [], None
+        runs = []  # [처음, 끝, 내용, 그 틱인지]
         for record in records:
-            key = (record.app, record.title, record.audio)
-            if key != last and not hidden(record) and not any(
-                    has_excluded_word(a.app, self.cfg.exclude_words) for a in record.audio):
-                around.append(f"<li>{line(record)}</li>")
-            last = key
-        now = next((r for r in records if to_text(r.ts) == item["ts"]), None)
-        front = line(now) if now and not hidden(now) else "(볼 수 없음: 모르겠음을 고르세요)"
-        choices = [(t.key, t.title) for t in labels.todos_at(self.store, ts)]
-        choices += [("study", "공부"), ("rest", "휴식"), ("away", "자리 비움"),
-                    (labels.SKIP, "모르겠음")]
-        buttons = "".join(self._form("/label", html.escape(name), ts=item["ts"], choice=value)
-                          for value, name in choices)
-        return (f"<p><strong>{ts:%m-%d} {front}</strong></p>"
-                f"<ul>{''.join(around)}</ul>{buttons}")
+            now = to_text(record.ts) == item["ts"]
+            if runs and runs[-1][2] == text(record):
+                runs[-1][1], runs[-1][3] = record.ts, runs[-1][3] or now
+            else:
+                runs.append([record.ts, record.ts, text(record), now])
+
+        def line(first, last, content, now):
+            when = f"{first:%H:%M}" + (f"–{last:%H:%M}" if f"{last:%H:%M}" != f"{first:%H:%M}" else "")
+            row = html.escape(f"{when} {content}")
+            return f"<li><strong>{row}</strong></li>" if now else f"<li>{row}</li>"
+
+        current = next((r for r in records if to_text(r.ts) == item["ts"]), None)
+        front = (html.escape(text(current)) if current and not hidden(current)
+                 else "(볼 수 없음: 모르겠음을 고르세요)")
+        choices = [("1", "study", "공부"), ("2", "rest", "휴식"), ("3", "away", "자리 비움")]
+        for number, todo in enumerate(labels.todos_at(self.store, ts), start=4):
+            choices.append((str(number) if number <= 9 else "", todo.key, todo.title))
+        choices.append(("0", labels.SKIP, "모르겠음"))
+        buttons = ""
+        for key, value, name in choices:
+            form = self._form("/label", html.escape(f"{key} {name}" if key else name),
+                              ts=item["ts"], choice=value)
+            buttons += form.replace("<form ", f'<form data-key="{key}" ', 1) if key else form
+        day = "월화수목금토일"[ts.weekday()]
+        again = (' <a href="/label?back=1">← 바로 전 것 다시 고르기</a>'
+                 if back == 0 and labels.answered(self.store, 1) else "")
+        return (f"<p><strong>{ts:%m-%d} ({day}) {ts:%H:%M:%S}</strong> {front}</p>"
+                f"<ul>{''.join(line(*run) for run in runs)}</ul>"
+                f'<div id="keys" data-back="/label?back={back + 1}">{buttons}</div>{again}')
 
     def _suggestions(self):
         parts = []

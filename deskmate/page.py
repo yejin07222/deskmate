@@ -176,6 +176,12 @@ const s=document.body.dataset.state;
 if(s)setInterval(async()=>{
 if(document.querySelector("details[open]")||/^(INPUT|SELECT)$/.test(document.activeElement.tagName))return;
 try{const r=await fetch("/state");if(r.ok&&await r.text()!==s)location.reload()}catch(e){}},5000)
+const k=document.getElementById("keys");let sent=false;
+if(k)document.addEventListener("keydown",e=>{
+if(sent||e.ctrlKey||e.altKey||e.metaKey||e.repeat)return;
+if(e.key==="Backspace"){e.preventDefault();sent=true;location.href=k.dataset.back;return}
+const f=k.querySelector('form[data-key="'+(e.key===" "?"0":e.key)+'"]');
+if(f){e.preventDefault();sent=true;f.submit()}})
 """
 
 

@@ -916,15 +916,19 @@ class Store:
 
     def judged_all(self) -> list[dict]:
         return self._rows(
-            "SELECT r.ts, r.app, r.title, r.presence, a.category, a.todo_key, a.file, "
+            "SELECT r.ts, r.app, r.title, r.presence, r.reason, a.category, a.todo_key, a.file, "
             "j.rules_category, j.rules_todo_key, j.vague "
             "FROM judgments j JOIN records r ON r.ts = j.ts JOIN activity a ON a.ts = j.ts "
             "ORDER BY j.ts")
 
     def labels(self) -> list[dict]:
         """뽑은 순서."""
-        return self._rows("SELECT ts, stratum, weight, category, todo_key FROM labels "
+        return self._rows("SELECT ts, stratum, weight, category, todo_key, labeled_ts FROM labels "
                           "ORDER BY rowid")
+
+    def clear_labels(self):
+        with self._lock, self._db:
+            self._db.execute("DELETE FROM labels")
 
     def add_labels(self, rows):
         """rows: (ts, 칸, 가중치)."""

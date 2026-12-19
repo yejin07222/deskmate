@@ -94,6 +94,16 @@ def run(demo, request) -> list[tuple]:
         _check(re.search("<h2>결정</h2>.*<td>", page("/decisions")), "결정 기록이 비어 있음")
 
     def label():
+        # 데모 기록은 장면마다 같은 제목이라 최근 3일만으로는 200개를 못 뽑는다.
+        # 이 단계에서만 제목이 다른 가짜 틱을 최근 2일에 더한다.
+        from deskmate.models import Activity, Record
+
+        now = demo.clock.now()
+        times = [now - timedelta(days=1, hours=12, seconds=-17) + timedelta(minutes=3 * i) for i in range(300)]
+        store.insert_records([Record(t, "vocab.exe", f"가짜 단어장 {i}", "active", "input")
+                              for i, t in enumerate(times)])
+        store.add_activities([Activity(t, "study", None, 7) for t in times])
+        store.add_judgments([(t, "study", None, 7, False) for t in times])
         post("/label/sample")
         first = labels.items(store)[0]
         post("/label", ts=first["ts"], choice="rest")
