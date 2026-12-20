@@ -1,8 +1,8 @@
-"""자동으로 켠 것의 "○○ 켰음 · [취소]"와 취소 (PLAN.md ⑪-1). 상태는 state 테이블에 둔다."""
+"""자동으로 켠 것의 "○○ 켰음 [취소]"와 취소 (PLAN.md ⑪-1). 상태는 state 테이블에 둔다."""
 from . import session
 from .store import from_text, observed, to_text
 
-SUFFIX = " 켰음 · [취소]"
+SUFFIX = " 켰음 [취소]"
 SHOW_SEC = 30  # 미니 아이콘에 보이는 시간
 LINE_MAX = 24
 

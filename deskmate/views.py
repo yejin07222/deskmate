@@ -87,12 +87,12 @@ def month_page(store, cfg, now, year, month, selected, show_done, row, done_form
     head = "".join(f"<th>{name}</th>" for name in WEEKDAYS)
     weeks = "".join(f"<tr>{''.join(map(cell, week))}</tr>"
                     for week in calendar.Calendar().monthdayscalendar(year, month))
-    everyday = " · ".join(f"{name}: {label(r)}" for unit, name in (
+    everyday = ", ".join(f"{name}: {label(r)}" for unit, name in (
         ("daily", "매일"), ("weekdays", "평일")) for r in confirmed if r["unit"] == unit)
     lines = [row(todo, selected) for todo in sorted(
         deadlines.get(selected, []), key=lambda t: (t.done or t.submitted, t.due))]
     lines += [f'<li class="routine"><div class="info"><span class="title">{label(r)}</span>'
-              f'<span class="note">반복 일 · 매주</span></div></li>' for r in confirmed
+              f'<span class="note">반복 일, 매주</span></div></li>' for r in confirmed
               if r["unit"] == "weekly" and r["weekday"] == selected.weekday()]
     return (f'<main><nav>{link(-1, "◀", "지난달")}<span>{year}년 {month}월</span>'
             f'{link(1, "▶", "다음 달")}</nav>{done_form(show_done)}'

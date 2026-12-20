@@ -112,7 +112,7 @@ def _llm_key(cfg, log) -> str | None:
 def _llm_status(cfg, store):
     llm = llm_module.LLM(store, cfg, SystemClock(), key=_llm_key(cfg, lambda *a: None))
     state = "" if llm.available else " (키 없음, 규칙만)"
-    print(f"LLM: {llm.provider} · {llm.model}{state}")
+    print(f"LLM: {llm.provider}, {llm.model}{state}")
     print(f"LLM 호출: 오늘 {llm.used_today()}/{cfg.llm_daily_limit}")
     error = store.last_llm_error()
     if error:

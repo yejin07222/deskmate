@@ -13,13 +13,13 @@ def lines(store, cfg, now) -> list[str]:
     found = []
     todos, items = store.new_environment(since)
     if items:
-        found.append(f"새로 배운 작업 환경: 할 일 {todos}개 · 창 {items}개")
+        found.append(f"새로 배운 작업 환경: 할 일 {todos}개, 창 {items}개")
     routines = store.routines()
     seen = sum(from_text(r["found_ts"]) >= since for r in routines)
     sure = sum(r["answer"] == 1 and r["answered_ts"] and from_text(r["answered_ts"]) >= since
                for r in routines)
     if seen or sure:
-        found.append(f"반복 일: 찾음 {seen} · 확인 {sure}")
+        found.append(f"반복 일: 찾음 {seen}, 확인 {sure}")
     answered = [s for s in store.suggestions() if s["delivery"] == "sent" and s["reaction"]
                 and s["reaction"] not in ("later", "cancelled") and from_text(s["ts"]) >= since]
     if answered:
@@ -29,7 +29,7 @@ def lines(store, cfg, now) -> list[str]:
         level = (decide.BASE if len(recent) < 3 else decide.LESS if ratio <= 0.2
                  else decide.MORE if ratio >= 0.6 else decide.BASE)
         found.append(f"제안 수락 {accepted}/{len(answered)} "
-                     f"({round(100 * accepted / len(answered))}%) · 관리 정도 {_LEVEL[level]}")
+                     f"({round(100 * accepted / len(answered))}%), 관리 정도 {_LEVEL[level]}")
     inherited = store.similar_answered_since(since)
     if inherited:
         found.append(f"비슷한 이름 물려받기: {inherited}")

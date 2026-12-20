@@ -33,7 +33,7 @@ _BUTTONS = (("start", "지금 시작"), ("later", "30분 뒤에"), ("rest", "지
             ("study", "이건 공부 중이야"), ("stop", "오늘은 그만"))
 _ASK_BUTTONS = (("yes", "맞다"), ("no", "아니다"))
 _LEVELS = dict(zip(decide.LEVELS, ("조용히", "보통", "빡빡하게")))
-_FIRST_TIME = "열 창 없음 · 이번부터 기억"
+_FIRST_TIME = "열 창 없음, 이번부터 기억"
 _GROUPS = (("today", "오늘"), ("week", "이번 주"), ("long", "길게 하는 일"))
 _UNITS = {"daily": "매일", "weekdays": "평일"}
 _HEADERS = {
@@ -261,7 +261,7 @@ class App:
                   for r in self.store.web_tabs(key) if r["url"]}
         names = [self._item_name(*item, titles) for item, _ in known if item in there]
         names = ", ".join(name for name in names if name)
-        return f" · 열려 있음: {names}" if names else ""
+        return f", 열려 있음: {names}" if names else ""
 
     def _opened(self, title, number, known) -> str:
         ours = [i for i in self.store.launch_items(number) if i["set"] == "ours"]
@@ -274,17 +274,17 @@ class App:
         if guessed:
             text = f"{title} 시작, 추정으로 {len(guessed)}개 열음"
         elif opened:
-            text = f"{title} 시작 · 열음: {opened}"
+            text = f"{title} 시작, 열음: {opened}"
         elif failed:
             text = f"{title} 시작"
         elif known:
-            text = f"{title} 시작 · 이미 열려 있음"
+            text = f"{title} 시작, 이미 열려 있음"
         else:
             text = _FIRST_TIME
         if failed:
-            text += f" · 못 연 것 {failed}개"
+            text += f", 못 연 것 {failed}개"
         if control.is_paused(self.store):
-            text += " · 일시정지 중, 시간 기록 안 함"
+            text += ", 일시정지 중, 시간 기록 안 함"
         return text
 
     def _cancel(self, path, fields, now):
@@ -410,7 +410,7 @@ class App:
                                                    back=back)
             return (f'<li class="todo{" done" if finished else ""}"><div class="info">'
                     f'<span class="title">{html.escape(todo.title)}</span>'
-                    f'<span class="note">{" · ".join(notes)}</span></div>{button}</li>')
+                    f'<span class="note">{"  ".join(notes)}</span></div>{button}</li>')
 
         def done_form(on):
             return self._switch("/calendar/done", "완료 보기", on, back=back)
@@ -669,7 +669,7 @@ class App:
         for kind, value in self._targets(key):
             name = self._item_name(kind, value, titles)
             if name:
-                state = " · 열려 있음" if launcher.is_open((kind, value), opened) else ""
+                state = ", 열려 있음" if launcher.is_open((kind, value), opened) else ""
                 drop = self._form("/env/remove", "✕", style="x", aria="빼기",
                                   values={"key": key, "kind": kind, "item": value})
                 mark = "<small>추정</small>" if (kind, value) in guessed else ""
@@ -703,10 +703,10 @@ class App:
             return ""
         recommended, today = self._recommended(todo, spent)
         if recommended:
-            text = f"오늘 {totals.duration(recommended)} 추천 · {totals.duration(today)} 함"
+            text = f"오늘 {totals.duration(recommended)} 추천, {totals.duration(today)} 함"
         elif todo.due is None:
             total = (spent or totals.NONE)[2]
-            text = f"목표 {totals.duration(minutes * 60)} · 누적 {totals.duration(total)}"
+            text = f"목표 {totals.duration(minutes * 60)}, 누적 {totals.duration(total)}"
         else:
             return ""
         return f'<span class="note">{text}</span>'
@@ -788,7 +788,7 @@ class App:
         week_total = ""
         if spent and spent[2] >= 60:  # 1분이 안 되면 둘 다 "0분"
             _, week, total = spent
-            week_total = (f"<small>이번 주 {totals.duration(week)} · "
+            week_total = (f"<small>이번 주 {totals.duration(week)}, "
                           f"총 {totals.duration(total)}</small>")
         recommended, today_sec = self._recommended(todo, spent)
         met = recommended is not None and today_sec >= recommended and not todo.done
@@ -808,7 +808,7 @@ class App:
         return (f'<li class="{classes}">{self._check(todo)}<div class="info">'
                 f'<details class="edit"{opened}><summary>{marker}'
                 f'<span class="title">{html.escape(todo.title)}</span>{tag}'
-                f'<span class="note">{" · ".join(notes)}</span>{week_total}</summary>'
+                f'<span class="note">{"  ".join(notes)}</span>{week_total}</summary>'
                 f"{self._edit_panel(todo)}</details></div>{button}</li>")
 
     def _last_activity(self):
@@ -860,13 +860,13 @@ class App:
             clock = f"{seconds // 3600:02d}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
             return (f'<p class="now">{html.escape(todo.title)}</p>{auto}{paused}'
                     f'<p id="timer" data-sec="{seconds}">{clock}</p>'
-                    f'<p class="sub">오늘 {today} · 이번 주 {week} · 총 {total}</p>')
+                    f'<p class="sub">오늘 {today}, 이번 주 {week}, 총 {total}</p>')
         now = self.clock.now()
         today = now.replace(hour=0, minute=0, second=0, microsecond=0)
         ticks = self.store.study_ticks(today, today - timedelta(days=today.weekday()))
         studied = [f"{n * self.cfg.interval_sec // 3600}:"
                    f"{n * self.cfg.interval_sec // 60 % 60:02d}" for n in ticks]
-        sub = f'<p class="sub">오늘 {studied[0]} · 이번 주 {studied[1]}</p>'
+        sub = f'<p class="sub">오늘 {studied[0]}, 이번 주 {studied[1]}</p>'
         guess = self._guess()
         if guess:
             text, found = guess
@@ -932,7 +932,7 @@ class App:
             return f'<li class="cell routine">{start}{panel}</li>'
         when = f"{row['minute'] // 60:02d}:{row['minute'] % 60:02d}"
         summary = (f'<span class="title">{name}</span>'
-                   f'<span class="note">반복 일 · {when}</span>')
+                   f'<span class="note">반복 일, {when}</span>')
         panel = self._routine_panel(f"routine:{row['id']}", summary, [row])
         return (f'<li class="todo routine"><div class="info">{panel}</div>'
                 f'{self._form("/routine/start", "시작", style="go", id=row["id"])}</li>')
@@ -1172,9 +1172,9 @@ class App:
             lms += " (지금은 LMS 주소가 설정되지 않음)"
         ai = {True: "켜짐", False: "꺼짐 (규칙만)", None: "알 수 없음"}[self.llm_on]
         error = self.store.last_llm_error()
-        ai += f" · {html.escape(self.cfg.llm_provider)}"
+        ai += f", {html.escape(self.cfg.llm_provider)}"
         if error:
-            ai += f" · 마지막 오류 {html.escape(error)}"
+            ai += f", 마지막 오류 {html.escape(error)}"
             if self.cfg.llm_provider == "ollama" and error.startswith("URLError"):
                 ai += " (Ollama가 꺼져 있는 것 같아요)"
         # 켜짐 = 기록 중. 끄면 일시정지(/pause on=1)
@@ -1243,7 +1243,7 @@ class App:
             f"{self.cfg.interval_sec}초마다 시각, 맨 앞 창의 프로그램 이름과 창 제목",
             "소리를 내는 프로그램과 읽을 수 있으면 그 창 제목",
             "화면 잠금과 절전은 자리 비움",
-            "할 일을 할 때 열었던 파일 이름과 웨일·크롬 방문 기록의 주소",
+            "할 일을 할 때 열었던 파일 이름과 웨일, 크롬 방문 기록의 주소",
             "제외 목록의 프로그램은 창 제목을 저장하지 않음",
             "제외 단어에 걸리면 '기록 제외'로만 남김",
             "기록은 이 컴퓨터의 data 폴더에만 저장",
@@ -1311,7 +1311,7 @@ class App:
             since, until = labels.period(self.store)
             body += f'<p class="sub">시험용 표본 {since:%m-%d} ~ {until:%m-%d}</p>'
         if item:
-            body += ("<p class=\"sub\">숫자 키로 고르면 바로 저장돼요. 0·스페이스는 모르겠음, "
+            body += ("<p class=\"sub\">숫자 키로 고르면 바로 저장돼요. 0이나 스페이스는 모르겠음, "
                      "백스페이스는 바로 전 것 다시 고르기.</p>" + self._label_item(item, back))
         elif back > 0:
             body += '<p>더 앞의 답이 없어요. <a href="/label">계속하기</a></p>'
@@ -1334,7 +1334,7 @@ class App:
             sound = ", ".join(a.app for a in record.audio
                               if not has_excluded_word(a.app, self.cfg.exclude_words))
             title = (record.title or "")[:60]
-            return f"{record.app} · {title}" + (f" (소리: {sound})" if sound else "")
+            return f"{record.app}, {title}" + (f" (소리: {sound})" if sound else "")
 
         runs = []  # [처음, 끝, 내용, 그 틱인지]
         for record in records:
@@ -1391,7 +1391,7 @@ class App:
                           for value, label in choices)
         other = self._form("/react", "다른 할 일", f'<select name="choice">{options}</select> ',
                            id=row["id"], button="other")
-        return (f"<p>{html.escape(row['message'])}<br>{html.escape(app)} · "
+        return (f"<p>{html.escape(row['message'])}<br>{html.escape(app)}, "
                 f"{html.escape(title)}</p>{buttons}{other}")
 
     def _levels(self, open_=False):
@@ -1421,7 +1421,7 @@ class App:
             unit = _UNITS.get(row["unit"]) or f"{WEEKDAYS[row['weekday']]}요일"
             name = html.escape(routine.label(self.store, row["kind"], row["value"]))
             when = f"{row['minute'] // 60:02d}:{row['minute'] % 60:02d}"
-            yield row, f"{unit} {when} · {name}"
+            yield row, f"{unit} {when}, {name}"
 
     def _routine_buttons(self, row, **extra):
         if row["answer"] is None:
@@ -1434,7 +1434,7 @@ class App:
         """메인 창의 질문: 아직 답하지 않은 반복 일 하나. 나머지는 설정에도 있다."""
         for row, text in self._routine_rows():
             if row["answer"] is None:
-                return (f'<p class="sub">물어볼 게 있어요 · 반복 일</p><p>{text}</p>'
+                return (f'<p class="sub">물어볼 게 있어요, 반복 일</p><p>{text}</p>'
                         f"{self._routine_buttons(row)}")
         return ""
 

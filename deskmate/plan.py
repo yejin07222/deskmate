@@ -119,7 +119,7 @@ def build(store, cfg, now, todos) -> list[dict]:
         if past:
             why.append(f"지난 {past}일 이 시간에 함")
         items.append({"start": start, "minutes": minutes, "kind": "todo", "key": todo.key,
-                      "title": todo.title, "why": " · ".join(why),
+                      "title": todo.title, "why": ", ".join(why),
                       "text": f"{_clock(start)} {todo.title} {totals.duration(minutes * 60)}"})
     for row in fixed:
         if row["minute"] + 1 <= now.hour * 60 + now.minute:
@@ -128,7 +128,7 @@ def build(store, cfg, now, todos) -> list[dict]:
         unit = {"daily": "매일", "weekdays": "평일"}.get(row["unit"], "매주")
         items.append({"start": row["minute"], "minutes": row["duration_min"], "kind": "fixed",
                       "key": f"routine:{row['id']}", "title": name,
-                      "why": f"{unit} {_clock(row['minute'])} · 최근 {row['days']}일 함",
+                      "why": f"{unit} {_clock(row['minute'])}, 최근 {row['days']}일 함",
                       "text": f"{_clock(row['minute'])} {name}"})
     return sorted(items, key=lambda i: (i["start"], i["key"]))
 
@@ -306,6 +306,6 @@ def record_results(store, cfg, now):
         item["result"] = round(len(ticks) * cfg.interval_sec / 60)
         changed = True
         _note(store, now, "plan", f"계획 {_clock(item['start'])} {item['key']} "
-                                  f"{item['minutes']}분 · 실제 {item['result']}분")
+                                  f"{item['minutes']}분, 실제 {item['result']}분")
     if changed:
         store.save_day_plan(saved["day"], saved["version"], "accepted", saved["items"])

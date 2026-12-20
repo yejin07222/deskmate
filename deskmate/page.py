@@ -51,6 +51,7 @@ color:var(--title_text)}
 .todo.done .title{text-decoration:line-through;color:var(--sub)}
 .info{flex:1;min-width:0;overflow-wrap:anywhere}
 .note,small{display:block}
+.note{white-space:pre-wrap}
 .title{display:inline-block;max-width:calc(100% - 4em);vertical-align:bottom;
 white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .urgent{color:var(--urgent)}
