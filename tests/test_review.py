@@ -3,6 +3,7 @@ import pytest
 
 from lms_fakes import BASE, FakeCanvas, assignment, client, seed_assignment, seed_course
 from stage3 import Opener
+from test_coach import judge_and_finish
 from stage5 import Alerts, at, config, rows, seed_activity, seed_suggestion
 from stage6 import KEY, FakeSDK, make_llm, schema_of, verdict
 
@@ -33,7 +34,7 @@ class Case:
 
     def check(self):
         seed_activity(self.store, self.clock.now(), 1, title="창제목-XYZZY - Whale")
-        self.coach.tick()
+        judge_and_finish(self.coach, self.store, self.clock)
 
     def delivered(self):
         return [r for r in self.store.suggestions() if r["delivery"] == "sent"

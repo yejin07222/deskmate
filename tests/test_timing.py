@@ -13,9 +13,16 @@ from test_coach import Case
 TICK = timedelta(seconds=5)
 
 
+class Plain(Case):
+    def check(self, coach=None, rest=1):
+        """틈을 만들지 않고 한 번 판단만 한다."""
+        seed_activity(self.store, self.clock.now(), rest)
+        (coach or self.coach()).tick()
+
+
 @pytest.fixture
 def case(store, data_dir, clock):
-    return Case(store, config(data_dir), clock)
+    return Plain(store, config(data_dir), clock)
 
 
 def held(case, level="normal"):

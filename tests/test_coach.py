@@ -10,6 +10,18 @@ from stage3 import Desk, Opener, show, start
 from stage5 import Alerts, at, config, rows, seed_activity, seed_routine, seed_suggestion
 
 
+def judge_and_finish(coach, store, clock):
+    """한 번 판단하고, 모아 둔 제안이 있으면 [끝내기]를 누른 틈을 만들어 건넨다."""
+    from deskmate import timing
+    from deskmate.store import to_text
+
+    coach.tick()
+    if timing.load(store):
+        clock.advance(1)
+        store.set_state("finished_ts", to_text(clock.now()))
+        coach.tick()
+
+
 class Case:
     def __init__(self, store, cfg, clock, **extra):
         self.store, self.cfg, self.clock = store, cfg, clock
@@ -36,7 +48,7 @@ class Case:
     def check(self, coach=None, rest=1):
         """지금까지 쉬고 있었던 것으로 만들고 한 번 판단."""
         seed_activity(self.store, self.clock.now(), rest)
-        (coach or self.coach()).tick()
+        judge_and_finish(coach or self.coach(), self.store, self.clock)
 
     def react(self, number, button):
         from deskmate import coach
@@ -91,9 +103,10 @@ def test_records_every_decision(case):
     case.todo()
     case.check()
 
-    first, second = rows(case.cfg.data_dir, "decisions",
-                         "observed, action, reason, suggestion_id")
+    first, waited, second = rows(case.cfg.data_dir, "decisions",
+                                 "observed, action, reason, suggestion_id")
     assert (first[1], first[3]) == ("none", None) and first[2]
+    assert (waited[1], waited[3]) == ("wait", None) and waited[2]
     assert second[1] == "ask" and second[2] and second[3] is not None
     assert json.loads(first[0]) and json.loads(second[0])
     ((number, kind, message, delivery),) = case.suggestions("id, kind, message, delivery")
@@ -174,7 +187,7 @@ def _after(case, coach, minutes):
     """minutes 분 뒤까지 계속 쉬었을 때 보낸 알림 수."""
     seed_activity(case.store, case.clock.now() + timedelta(minutes=minutes), minutes)
     case.clock.advance(minutes * 60)
-    coach.tick()
+    judge_and_finish(coach, case.store, case.clock)
     return len(case.alerts.sent)
 
 

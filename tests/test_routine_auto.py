@@ -9,6 +9,7 @@ import pytest
 from conftest import T0
 from stage3 import Opener, win
 from stage5 import config, routine_row, rows, seed_activity
+from test_coach import judge_and_finish
 from test_edit import page, post
 
 
@@ -38,8 +39,8 @@ def run(store, data_dir, clock, windows=(), **cfg):
     from deskmate import coach
 
     opener, sent = Opener(), []
-    coach.Coach(store, config(data_dir, **cfg), clock, sent.append, opener,
-                list_windows=lambda: windows).tick()
+    judge_and_finish(coach.Coach(store, config(data_dir, **cfg), clock, sent.append, opener,
+                                 list_windows=lambda: windows), store, clock)
     return opener.opened, sent
 
 
