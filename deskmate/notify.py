@@ -21,7 +21,7 @@ $t = $x.GetElementsByTagName('text')
 if ($env:DM_CANCEL) {
   $a = $x.CreateElement('actions')
   $b = $x.CreateElement('action')
-  $b.SetAttribute('content', '취소')
+  $b.SetAttribute('content', $env:DM_LABEL)
   $b.SetAttribute('activationType', 'protocol')
   $b.SetAttribute('arguments', $env:DM_CANCEL)
   [void]$a.AppendChild($b)
@@ -52,13 +52,14 @@ def toasts_enabled(read=_read_registry) -> bool:
     return 0 not in values
 
 
-def show_toast(url: str, body: str, title: str = "DeskMate", cancel: str | None = None):
+def show_toast(url: str, body: str, title: str = "DeskMate", cancel: str | None = None,
+               label: str = "취소"):
     """실패하면 OSError 또는 subprocess 오류."""
     encoded = base64.b64encode(_SCRIPT.encode("utf-16-le")).decode()
     subprocess.run(
         ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
         env={**os.environ, "DM_URL": url, "DM_TITLE": title, "DM_BODY": body,
-             "DM_CANCEL": cancel or ""},
+             "DM_CANCEL": cancel or "", "DM_LABEL": label},
         capture_output=True, timeout=30, check=True,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 

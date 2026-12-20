@@ -14,6 +14,8 @@ def is_paused(store) -> bool:
 
 def set_hand_study(store, on: bool):
     store.set_state("hand_study", "1" if on else "0")
+    store.set_state("hand_study_day", "")
+    store.set_state("study_off", "")  # 직접 바꾸면 "껐음" 알림은 거둔다
 
 
 def is_hand_study(store) -> bool:

@@ -4,6 +4,7 @@ import time
 from datetime import datetime, timedelta
 
 from . import companion, control, history, idle_review, resume, routine, session
+from . import study_off
 from .models import ACTIVE, AWAY, EXCLUDED, KST, OWN, READING, AudioSource, Record
 from .presence import decide_presence
 from .store import from_text
@@ -47,6 +48,7 @@ class Recorder:
         self.coach = coach
         self.judge = judge
         self._coaching = None
+        self._study = study_off.Watch(store, cfg)
 
     def tick(self) -> Record | None:
         if control.is_paused(self.store):
@@ -55,7 +57,7 @@ class Recorder:
 
         sample = self.probe.sample()
         self._find_routines(sample.ts)
-        hand_study = control.is_hand_study(self.store)
+        hand_study = self._check_study(sample)
         filled = self._fill_gap(sample.ts, hand_study)
 
         if self._is_excluded(sample):
@@ -118,6 +120,21 @@ class Recorder:
             self._review_idle(sample.ts)
         self._run_coach()
         return record
+
+    def _check_study(self, sample) -> bool:
+        """공부 모드인지. 끌 때가 됐으면 빈칸을 채우기 전에 끈다."""
+        if not control.is_hand_study(self.store):
+            self._study.reset()
+            if sample.idle_seconds < 60:
+                study_off.seen(self.store, sample.ts)
+            return False
+        last = self._last_ts or next(self.store.latest_presence(), (None,))[0]
+        why = self._study.check(sample, last)
+        if why is None:
+            return True
+        self._study.reset()
+        study_off.off(self.store, sample.ts, why)
+        return False
 
     def _run_coach(self):
         """1분 확인. LMS 조회와 알림이 틱을 막지 않게 따로 돈다."""

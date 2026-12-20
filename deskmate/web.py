@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from . import (__version__, coach, control, decide, env_remove, environment, goal, history, images, judge, labels,
-               launcher, mini, page, plan, resume, routine, session, similar,
+               launcher, mini, page, plan, resume, routine, session, similar, study_off,
                todos, totals, tray, views, weekly)
 from .config import CONFIG_PATH, PROJECT_ROOT, WEEKDAYS
 from .models import OWN
@@ -138,7 +138,7 @@ class App:
                  "/start": self._open, "/resume": self._open, "/react": self._react,
                  "/level": self._level, "/routine": self._routine, "/routine/mode": self._routine_mode,
                  "/add": self._add, "/quick": self._quick,
-                 "/finish": self._finish, "/study_off": self._study_off,
+                 "/finish": self._finish, "/study_off": self._study_off, "/study_on": self._study_on,
                  "/label": self._label, "/label/sample": self._label_sample,
                  "/done": self._done, "/undo": self._done, "/pause": self._pause,
                  "/config": self._config, "/wipe": self._wipe,
@@ -299,6 +299,15 @@ class App:
 
     def _study_off(self, path, fields, now):
         control.set_hand_study(self.store, False)
+
+    def _study_on(self, path, fields, now):
+        study_off.restore(self.store, now)
+
+    def _study_notice(self):
+        if not study_off.notice(self.store, self.clock.now()):
+            return ""
+        why = self._why(self.store.find_decision("study_off", study_off.OBSERVED))
+        return f'<p>공부 모드 껐음</p>{self._form("/study_on", "다시 켜기")}{why}'
 
     def _playing(self):
         return self.playing() if self.playing else ()
@@ -859,6 +868,7 @@ class App:
                 parts.append(self._form("/cancel", "취소", style="plain", key=todo.key))
         if control.is_hand_study(self.store):
             parts.append(f'<p>공부 모드 중</p>{self._form("/study_off", "끄기")}')
+        parts.append(self._study_notice())
         parts += [self._weekly_html(), self._plan_html(current), self._offers(),
                   self._candidates()]
         return f'<section id="top">{"".join(parts)}</section>'

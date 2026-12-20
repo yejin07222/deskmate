@@ -5,6 +5,9 @@ URL = "deskmate://open"
 CANCEL_ROOT = r"Software\Classes\deskmate-cancel"
 _CANCEL_COMMAND = CANCEL_ROOT + r"\shell\open\command"
 CANCEL_URL = "deskmate-cancel:"
+STUDY_ROOT = r"Software\Classes\deskmate-study"
+_STUDY_COMMAND = STUDY_ROOT + r"\shell\open\command"
+STUDY_URL = "deskmate-study:"
 
 
 class Registry:
@@ -49,16 +52,25 @@ def register(registry, pythonw, script):
     registry.set(CANCEL_ROOT, "", "URL:DeskMate cancel")
     registry.set(CANCEL_ROOT, "URL Protocol", "")
     registry.set(_CANCEL_COMMAND, "", f'"{pythonw}" "{script}" cancel')
+    registry.set(STUDY_ROOT, "", "URL:DeskMate study mode")
+    registry.set(STUDY_ROOT, "URL Protocol", "")
+    registry.set(_STUDY_COMMAND, "", f'"{pythonw}" "{script}" study-on')
 
 
 def unregister(registry):
     registry.delete(ROOT)
     registry.delete(CANCEL_ROOT)
+    registry.delete(STUDY_ROOT)
 
 
 def cancel_url(registry) -> str | None:
     """알림 버튼이 부를 주소. 등록이 없으면 None."""
     return CANCEL_URL if registry.get(_CANCEL_COMMAND, "") else None
+
+
+def study_url(registry) -> str | None:
+    """"공부 모드 껐음"의 [다시 켜기]."""
+    return STUDY_URL if registry.get(_STUDY_COMMAND, "") else None
 
 
 def url(registry, page_url) -> str:

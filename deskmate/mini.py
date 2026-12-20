@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import autos, control, images, session
+from . import autos, control, images, session, study_off
 from .config import CONFIG_PATH, PROJECT_ROOT, load_config
 from .store import from_text
 
@@ -76,7 +76,7 @@ def ask_line(store, now) -> str:
 
 
 def label_text(store, now) -> str:
-    return autos.line(store, now) or ask_line(store, now) or timer_text(store, now)
+    return study_off.line(store, now) or autos.line(store, now) or ask_line(store, now) or timer_text(store, now)
 
 
 def flatten(image):
@@ -220,7 +220,7 @@ def _run(parent) -> int:
             hide_main, show_mini = wanted(winapi.window_state(web.PAGE_TITLE))
             if hide_main:
                 winapi.hide_window(web.PAGE_TITLE)
-            show_mini = show_mini or bool(autos.line(store, clock.now()))  # 30초는 늘 뜬다
+            show_mini = show_mini or study_off.fresh(store, clock.now()) or bool(autos.line(store, clock.now()))
             if show_mini:
                 draw()
                 root.attributes("-topmost", on_top(store))
@@ -247,6 +247,8 @@ def _run(parent) -> int:
     def release(event):
         if drag.get("moved"):
             save_pos(data, (root.winfo_x(), root.winfo_y()))
+        elif event.widget is timer and study_off.line(store, clock.now()):  # "[다시 켜기]"
+            study_off.restore(store, clock.now())
         elif event.widget is timer and autos.line(store, clock.now()):  # "[취소]"
             autos.cancel(store, clock.now(), interval)
         else:

@@ -6,7 +6,7 @@ from dataclasses import replace
 from datetime import timedelta
 
 from . import (autos, control, decide, environment, launcher, lms_sync, plan, resume, review,
-               routine, session)
+               routine, session, study_off)
 from .classify import REST, STUDY, TASK
 from .decide import ASK, NONE, OPEN
 from .judge import open_todos, title_key
@@ -228,6 +228,9 @@ class Coach:
             started = autos.unannounced(self.store)  # 1분 확인을 기다리지 않는다
             if started:
                 self._say(now, started)
+            stopped = study_off.unannounced(self.store)
+            if stopped:
+                self._say(now, stopped)
             if self._checked_at is not None and now - self._checked_at < CHECK_EVERY:
                 return
             self._checked_at = now

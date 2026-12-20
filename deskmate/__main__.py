@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import (appwindow, autos, autostart, coach, control, evaluate, history, labels, launcher, lms_sync, media,
-               mini, notify, protocol, recent_files, supervisor, titles, todos, tray, web)
+               mini, notify, protocol, recent_files, study_off, supervisor, titles, todos, tray, web)
 from . import llm as llm_module
 from .canvas import CanvasClient, CanvasError
 from .config import CONFIG_PATH, PROJECT_ROOT, ConfigError, load_config
@@ -126,11 +126,18 @@ def _coach(cfg, store, clock, winapi, log, judge, llm):
         except (ConfigError, CanvasError) as e:  # LMS 과제 알림만 못 보낸다
             log("coach_error", type(e).__name__)
     # coach 는 워커 스레드에서 돌므로 알림을 바로 보내고 실패를 기록한다.
+    def toast(message):
+        registry = protocol.Registry()
+        button, label = None, "취소"
+        if message.endswith(autos.SUFFIX):
+            button = protocol.cancel_url(registry)
+        elif message == study_off.MESSAGE:
+            button, label = protocol.study_url(registry), "다시 켜기"
+        notify.show_toast(protocol.url(registry, _page_url(cfg)), message, cancel=button,
+                          label=label)
+
     return coach.Coach(
-        store, cfg, clock, notify=lambda message: notify.show_toast(
-            protocol.url(protocol.Registry(), _page_url(cfg)), message,
-            cancel=protocol.cancel_url(protocol.Registry())
-            if message.endswith(autos.SUFFIX) else None),
+        store, cfg, clock, notify=toast,
         opener=_com_open, list_windows=lambda: winapi.list_windows(web.PAGE_TITLE),
         lms=lms, enabled=notify.toasts_enabled, judge=judge, llm=llm)
 
@@ -476,7 +483,10 @@ def main(argv=None) -> int:
             control.set_paused(store, args.command == "pause", SystemClock().now())
             print("일시정지" if args.command == "pause" else "다시 기록")
         elif args.command == "hand-study":
-            control.set_hand_study(store, args.mode == "on")
+            if args.mode == "on":
+                study_off.restore(store, SystemClock().now())
+            else:
+                control.set_hand_study(store, False)
             print("공부 모드:", args.mode)
         elif args.command == "clean-titles":
             _clean_titles(store, args.yes)
