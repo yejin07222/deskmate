@@ -19,9 +19,9 @@ def case(store, data_dir, clock):
 
 
 def held(case, level="normal"):
-    """긴 휴식 제안을 골라 둔 상태."""
+    """할 일 제안을 골라 둔 상태."""
     case.level(level)
-    case.todo(due=None)
+    case.todo()
     coach = case.coach()
     case.check(coach, rest=17)
     return coach
