@@ -432,6 +432,9 @@ def _parser():
     demo = commands.add_parser("demo", help="가짜 데이터로 돌려보기")
     demo.add_argument("--port", type=int, default=8766)
     demo.add_argument("--ollama", action="store_true", help="가짜 답 대신 내 Ollama 사용")
+    demo.add_argument("--video", action="store_true", help="영상용 데모 (파일을 실제로 연다)")
+    demo.add_argument("--mcp", action="store_true", help="영상용 데모 데이터를 보는 MCP 서버")
+    demo.add_argument("--stop", action="store_true", help="영상용 데모 끄기")
     commands.add_parser("clean-titles", help="저장된 주소 모양의 제목 가리기").add_argument(
         "--yes", action="store_true", help="미리 보기가 아니라 바꾸기")
     wipe = commands.add_parser("wipe")
@@ -467,6 +470,14 @@ def main(argv=None) -> int:
     if args.command == "supervise":
         return _supervise(args.revive)
     if args.command == "demo":  # 설정·토큰·data/ 를 읽지 않는다
+        if args.video or args.mcp or args.stop:
+            from . import video
+
+            if args.stop:
+                video.request_stop()
+                print("데모를 끄라고 했어요.")
+                return 0
+            return video.mcp() if args.mcp else video.serve(args.port)
         from . import demo
 
         return demo.serve(args.port, args.ollama)
