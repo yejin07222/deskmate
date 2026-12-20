@@ -21,7 +21,7 @@ def lines(store, cfg, now) -> list[str]:
     if seen or sure:
         found.append(f"반복 일: 찾음 {seen} · 확인 {sure}")
     answered = [s for s in store.suggestions() if s["delivery"] == "sent" and s["reaction"]
-                and s["reaction"] != "later" and from_text(s["ts"]) >= since]
+                and s["reaction"] not in ("later", "cancelled") and from_text(s["ts"]) >= since]
     if answered:
         accepted = sum(s["reaction"] == "accept" for s in answered)
         recent = answered[-5:]

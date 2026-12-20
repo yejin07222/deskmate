@@ -5,7 +5,7 @@ import threading
 from datetime import timedelta
 from pathlib import Path
 
-from . import (appwindow, autostart, coach, control, evaluate, history, launcher, lms_sync, media,
+from . import (appwindow, autos, autostart, coach, control, evaluate, history, launcher, lms_sync, media,
                mini, notify, protocol, recent_files, supervisor, titles, todos, tray, web)
 from . import llm as llm_module
 from .canvas import CanvasClient, CanvasError
@@ -127,7 +127,9 @@ def _coach(cfg, store, clock, winapi, log, judge, llm):
     # coach 는 워커 스레드에서 돌므로 알림을 바로 보내고 실패를 기록한다.
     return coach.Coach(
         store, cfg, clock, notify=lambda message: notify.show_toast(
-            protocol.url(protocol.Registry(), _page_url(cfg)), message),
+            protocol.url(protocol.Registry(), _page_url(cfg)), message,
+            cancel=protocol.cancel_url(protocol.Registry())
+            if message.endswith(autos.SUFFIX) else None),
         opener=_com_open, list_windows=lambda: winapi.list_windows(web.PAGE_TITLE),
         lms=lms, enabled=notify.toasts_enabled, judge=judge, llm=llm)
 
@@ -393,7 +395,7 @@ def _parser():
     commands.add_parser("supervise").add_argument("--revive", action="store_true")
     for name in ("run", "status", "pause", "resume", "stop",
                  "install-autostart", "uninstall-autostart", "autostart-status", "sync", "mcp",
-                 "open"):
+                 "open", "cancel"):
         commands.add_parser(name)
     commands.add_parser("hand-study").add_argument("mode", choices=("on", "off"))
     score = commands.add_parser("eval", help="합격 기준 1~5 계산")
@@ -476,6 +478,12 @@ def main(argv=None) -> int:
         elif args.command == "stop":
             control.request_stop(store)
             print("중지를 요청했습니다.")
+        elif args.command == "cancel":  # 알림의 [취소]
+            if autos.cancel(store, SystemClock().now(), cfg.interval_sec):
+                control.set_hand_study(store, False)
+                print("취소했어요.")
+            else:
+                print("취소할 것이 없어요.")
         elif args.command == "mcp":
             return _mcp(cfg, store)
         elif args.command == "sync":

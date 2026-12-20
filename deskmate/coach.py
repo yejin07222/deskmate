@@ -5,8 +5,8 @@ import threading
 from dataclasses import replace
 from datetime import timedelta
 
-from . import (control, decide, environment, launcher, lms_sync, plan, resume, review, routine,
-               session)
+from . import (autos, control, decide, environment, launcher, lms_sync, plan, resume, review,
+               routine, session)
 from .classify import REST, STUDY, TASK
 from .decide import ASK, NONE, OPEN
 from .judge import open_todos, title_key
@@ -225,6 +225,9 @@ class Coach:
         """1분에 한 번 판단한다."""
         with self._lock:
             now = self.clock.now()
+            started = autos.unannounced(self.store)  # 1분 확인을 기다리지 않는다
+            if started:
+                self._say(now, started)
             if self._checked_at is not None and now - self._checked_at < CHECK_EVERY:
                 return
             self._checked_at = now
@@ -234,22 +237,47 @@ class Coach:
                 self._plan(now)
                 self._check(now)
 
+    def _say(self, now, message):
+        try:
+            if self.enabled():
+                self.notify(message)
+        except Exception as e:
+            self.store.add_event(now, "notify_error", type(e).__name__)
+
     def _plan(self, now):
-        """이대로 하기로 한 오늘 계획: 시각마다 알리고, 끝난 항목은 결과를 남긴다."""
+        """이대로 하기로 한 오늘 계획: 시각마다 켜거나 알리고, 끝난 항목은 결과를 남긴다."""
         for item in plan.due_alerts(self.store, self.cfg, now, session.current(self.store)):
-            try:
-                if self.enabled():
-                    self.notify(f"{item['title']} 할 시간이에요")
-            except Exception as e:
-                self.store.add_event(now, "notify_error", type(e).__name__)
+            if not self._start_planned(now, item):
+                self._say(now, f"{item['title']} 할 시간이에요")
         plan.record_results(self.store, self.cfg, now)
 
+    def _start_planned(self, now, item) -> bool:
+        """하는 것이 없으면 묻지 않고 켠다. 켰으면 True."""
+        key = item["key"]
+        if (not session.acting(self.store) or session.current(self.store)
+                or control.is_hand_study(self.store)
+                or not any(t.key == key and not t.done and not t.submitted
+                           for t in todos_for(self.store, self.cfg))):
+            return False
+        try:
+            launcher.launch(self.store, self.cfg, key, now, self.list_windows(), self.opener,
+                            source="plan")
+        except Exception as e:  # 열지 못하면 알림으로
+            self.store.add_event(now, "open_error", type(e).__name__)
+            return False
+        autos.post(self.store, now, item["title"], key, key=key,
+                   since=self.store.get_state("session_since"))
+        self.store.add_decision(now, json.dumps({"level": level(self.store)}), OPEN,
+                                f"계획 시각이라 자동으로 켬: {key}", None)
+        self._say(now, autos.message(item["title"]))
+        return True
+
     def _auto_open(self, now):
-        """"자동으로 켜기" 반복 일. 해당 요일에 한 번만 판단하고 이유를 남긴다."""
-        chosen = self.store.routine_auto()
+        """"자동으로 켜기" 반복 일. 보통·빡빡하게는 확인한 반복 일 모두. 해당 요일에 한 번만 판단하고 이유를 남긴다."""
+        chosen, acting = self.store.routine_auto(), session.acting(self.store)
         for row in routines_for(self.store, self.cfg):
             number, today = row["id"], str(now.date())
-            if (number not in chosen or not decide.due_now(row, now)
+            if (not (acting or number in chosen) or not decide.due_now(row, now)
                     or self.store.get_state(f"routine_auto_{number}") == today):
                 continue
             self.store.set_state(f"routine_auto_{number}", today)
@@ -279,8 +307,17 @@ class Coach:
                 name = routine.label(self.store, row["kind"], row["value"])
                 if row["kind"] == "program":
                     name = name.removesuffix(".exe")
-                message = f"{name} 시간이에요. 켤까요?" if asking else f"{name} 켰어요"
-                suggestion = self._announce(now, target, message, action)
+                if asking:
+                    suggestion = self._announce(now, target, f"{name} 시간이에요. 켤까요?", action)
+                elif not acting:
+                    suggestion = self._announce(now, target, f"{name} 켰어요", action)
+                else:
+                    suggestion = self._announce(now, target, f"{name} 켰음", action,
+                                                spoken=autos.message(name))
+                    key = row["value"] if row["kind"] == "todo" else None
+                    autos.post(self.store, now, name, target, key=key,
+                               since=self.store.get_state("session_since") if key else None,
+                               suggestion=suggestion)
             self.store.add_decision(now, json.dumps({"level": level(self.store)}), action,
                                     reason, suggestion)
 
@@ -294,7 +331,7 @@ class Coach:
         else:
             self._launched = None
 
-    def _announce(self, now, target, message, action) -> int:
+    def _announce(self, now, target, message, action, spoken=None) -> int:
         number = self.store.add_suggestion(
             ts=to_text(now), kind="routine", situation=target, target=target, action=action,
             level=level(self.store), message=message, delivery="sent")
@@ -304,7 +341,7 @@ class Coach:
             if not self.enabled():
                 self.store.set_delivery(number, "disabled")
             else:
-                self.notify(message)
+                self.notify(spoken or message)
         except Exception as e:
             self.store.set_delivery(number, "failed")
             self.store.add_event(now, "notify_error", type(e).__name__)
@@ -372,7 +409,8 @@ class Coach:
             excluded=bool(record) and (record.presence == EXCLUDED or record.reason == OWN),
             quiet_until=quiet_until(store), past=past,
             routines=tuple(routines_for(store, cfg)), doing=frozenset(doing),
-            auto=frozenset(store.routine_auto()),
+            auto=frozenset(r["id"] for r in store.routines()) if session.acting(store)
+            else frozenset(store.routine_auto()),
             resume=(returned[0], (now - returned[1]).total_seconds()) if returned else None)
 
     def _verify(self, key, now) -> str | None:

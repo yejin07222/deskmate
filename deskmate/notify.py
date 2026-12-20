@@ -18,6 +18,15 @@ $x.DocumentElement.SetAttribute('launch', $env:DM_URL)
 $t = $x.GetElementsByTagName('text')
 [void]$t.Item(0).AppendChild($x.CreateTextNode($env:DM_TITLE))
 [void]$t.Item(1).AppendChild($x.CreateTextNode($env:DM_BODY))
+if ($env:DM_CANCEL) {
+  $a = $x.CreateElement('actions')
+  $b = $x.CreateElement('action')
+  $b.SetAttribute('content', '취소')
+  $b.SetAttribute('activationType', 'protocol')
+  $b.SetAttribute('arguments', $env:DM_CANCEL)
+  [void]$a.AppendChild($b)
+  [void]$x.DocumentElement.AppendChild($a)
+}
 $n = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('""" + _APP_ID + r"""')
 $n.Show([Windows.UI.Notifications.ToastNotification]::new($x))
 """
@@ -43,12 +52,13 @@ def toasts_enabled(read=_read_registry) -> bool:
     return 0 not in values
 
 
-def show_toast(url: str, body: str, title: str = "DeskMate"):
+def show_toast(url: str, body: str, title: str = "DeskMate", cancel: str | None = None):
     """실패하면 OSError 또는 subprocess 오류."""
     encoded = base64.b64encode(_SCRIPT.encode("utf-16-le")).decode()
     subprocess.run(
         ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
-        env={**os.environ, "DM_URL": url, "DM_TITLE": title, "DM_BODY": body},
+        env={**os.environ, "DM_URL": url, "DM_TITLE": title, "DM_BODY": body,
+             "DM_CANCEL": cancel or ""},
         capture_output=True, timeout=30, check=True,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 

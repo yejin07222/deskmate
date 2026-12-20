@@ -135,7 +135,7 @@ def _delivered(ctx, kind):
 def tendency(ctx, kind, target) -> str:
     """최근 반응 5개의 수락 비율로 덜·기본·더."""
     here = situation(kind, ctx.now, target)
-    answered = [p for p in _delivered(ctx, kind) if p.reaction != "later"]
+    answered = [p for p in _delivered(ctx, kind) if p.reaction not in ("later", "cancelled")]
     recent = [p for p in answered if p.situation == here][-5:]
     if len(recent) < 3:
         recent = answered[-5:]
@@ -146,7 +146,8 @@ def tendency(ctx, kind, target) -> str:
 
 
 def _accepted_twice(ctx, kind, target=None) -> bool:
-    last = [p for p in _delivered(ctx, kind) if target is None or p.target == target][-2:]
+    last = [p for p in _delivered(ctx, kind)
+            if (target is None or p.target == target) and p.reaction != "cancelled"][-2:]
     return len(last) == 2 and all(p.reaction == "accept" for p in last)
 
 

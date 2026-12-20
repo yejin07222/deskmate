@@ -2,6 +2,9 @@
 ROOT = r"Software\Classes\deskmate"
 _COMMAND = ROOT + r"\shell\open\command"
 URL = "deskmate://open"
+CANCEL_ROOT = r"Software\Classes\deskmate-cancel"
+_CANCEL_COMMAND = CANCEL_ROOT + r"\shell\open\command"
+CANCEL_URL = "deskmate-cancel:"
 
 
 class Registry:
@@ -42,10 +45,20 @@ def register(registry, pythonw, script):
     registry.set(ROOT, "URL Protocol", "")
     # 주소의 글자("%1")는 넘기지 않는다. 누가 만든 주소든 창을 여는 일만 한다.
     registry.set(_COMMAND, "", f'"{pythonw}" "{script}"')
+    # 알림의 [취소]. 주소의 글자는 넘기지 않고, 방금 자동으로 켠 것만 취소한다.
+    registry.set(CANCEL_ROOT, "", "URL:DeskMate cancel")
+    registry.set(CANCEL_ROOT, "URL Protocol", "")
+    registry.set(_CANCEL_COMMAND, "", f'"{pythonw}" "{script}" cancel')
 
 
 def unregister(registry):
     registry.delete(ROOT)
+    registry.delete(CANCEL_ROOT)
+
+
+def cancel_url(registry) -> str | None:
+    """알림 버튼이 부를 주소. 등록이 없으면 None."""
+    return CANCEL_URL if registry.get(_CANCEL_COMMAND, "") else None
 
 
 def url(registry, page_url) -> str:

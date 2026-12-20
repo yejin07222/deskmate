@@ -8,8 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import control, images, session
-from .config import PROJECT_ROOT
+from . import autos, control, images, session
+from .config import CONFIG_PATH, PROJECT_ROOT, load_config
 from .store import from_text
 
 TITLE = "DeskMate 미니"
@@ -76,7 +76,7 @@ def ask_line(store, now) -> str:
 
 
 def label_text(store, now) -> str:
-    return ask_line(store, now) or timer_text(store, now)
+    return autos.line(store, now) or ask_line(store, now) or timer_text(store, now)
 
 
 def flatten(image):
@@ -163,6 +163,10 @@ def _run(parent) -> int:
         pass
     data = Path(os.environ.get("DESKMATE_DATA") or PROJECT_ROOT / "data")
     store, clock = Store.open(data), SystemClock()
+    try:
+        interval = load_config(CONFIG_PATH).interval_sec
+    except Exception:
+        interval = 5
     root = tkinter.Tk()
     root.title(TITLE)
     root.overrideredirect(True)
@@ -216,6 +220,7 @@ def _run(parent) -> int:
             hide_main, show_mini = wanted(winapi.window_state(web.PAGE_TITLE))
             if hide_main:
                 winapi.hide_window(web.PAGE_TITLE)
+            show_mini = show_mini or bool(autos.line(store, clock.now()))  # 30초는 늘 뜬다
             if show_mini:
                 draw()
                 root.attributes("-topmost", on_top(store))
@@ -239,9 +244,11 @@ def _run(parent) -> int:
             drag["moved"] = True
             root.geometry(f"+{drag['left'] + dx}+{drag['top'] + dy}")
 
-    def release(_event):
+    def release(event):
         if drag.get("moved"):
             save_pos(data, (root.winfo_x(), root.winfo_y()))
+        elif event.widget is timer and autos.line(store, clock.now()):  # "[취소]"
+            autos.cancel(store, clock.now(), interval)
         else:
             winapi.show_window(web.PAGE_TITLE)
 

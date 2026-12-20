@@ -4,6 +4,7 @@ from datetime import timedelta
 
 from .classify import classify, named_todos
 from .models import AWAY, OWN, Activity
+from .privacy import has_excluded_word
 from .store import from_text, observed, to_text
 from .todos import TEMP, list_todos
 from .windows import file_name
@@ -14,6 +15,28 @@ AUTO_SKIP_SEC = 60  # 이어지는 구간에 이만큼까지는 다른 화면이
 BLOCK = timedelta(minutes=30)  # "끝내기" 뒤 자동 시작하지 않는 시간
 UNBLOCK_AFTER_SEC = 300  # 그 할 일이 아닌 것이 이보다 길게 이어지면 막힘을 푼다
 SURE_RULES = (3, 6)  # 제목에 할 일 이름, 연결된 파일
+ACTING_LEVELS = ("normal", "strict")  # 틀려도 손해 없는 일은 묻지 않고 하는 관리 정도
+ACTING_AFTER_SEC = 60  # 그때의 자동 시작
+
+
+def acting(store) -> bool:
+    return store.get_setting("level") in ACTING_LEVELS
+
+
+def notice(store) -> dict:
+    """마지막으로 자동으로 켠 것. 없으면 {}."""
+    return _load(store, "auto_notice")
+
+
+def set_notice(store, value):
+    store.set_state("auto_notice", json.dumps(value, ensure_ascii=False) if value else "")
+
+
+def _noticed(store, key) -> dict:
+    """지금 하는 일이 자동으로 켠 것이면 그 표시."""
+    found = notice(store)
+    mine = found.get("key") == key and found.get("since") == store.get_state("session_since")
+    return found if mine else {}
 
 
 def start(store, key, now):
@@ -44,11 +67,13 @@ CANCEL_SEC = 300  # 시작하고 이 안에는 [취소]
 
 
 def cancelable(store, now) -> str | None:
-    """[취소]를 보일 할 일 key. 시작 5분 안이고 DeskMate 가 연 기록이 있을 때만."""
+    """[취소]를 보일 할 일 key. 시작 5분 안이고 DeskMate 가 열었거나 자동으로 켠 것만."""
     key, since = current(store), store.get_state("session_since")
     if not key or not since or not 0 <= (now - from_text(since)).total_seconds() < CANCEL_SEC:
         return None
     began = from_text(since)
+    if _noticed(store, key):
+        return key
     return key if any(r["todo_key"] == key and from_text(r["ts"]) >= began
                       for r in store.launches()) else None
 
@@ -60,6 +85,7 @@ def cancel(store, now, interval_sec) -> bool:
         if key is None:
             return False
         since = from_text(store.get_state("session_since"))
+        auto = _noticed(store, key)
         stop(store, now, interval_sec)  # 바로 다시 자동 시작하지 않게 막는다
         store.cancel_start(key, since, now)
         from .coach import todo_key_of  # coach 가 session 을 쓰므로 여기서 가져온다
@@ -68,8 +94,19 @@ def cancel(store, now, interval_sec) -> bool:
                     and row["reaction_ts"] and from_text(row["reaction_ts"]) >= since
                     and todo_key_of(store, row["kind"], row["target"]) == key):
                 store.mark_suggestion_cancelled(row["id"], now)
-        store.add_decision(now, observed(todo=key), "cancel_start", "시작 취소", None)
+        if auto.get("suggestion"):
+            drop_suggestion(store, auto["suggestion"], now)
+        if auto:
+            set_notice(store, None)
+        reason = f"자동으로 켠 것 취소: {key}" if auto else "시작 취소"
+        store.add_decision(now, observed(todo=key), "cancel_start", reason, None)
         return True
+
+
+def drop_suggestion(store, number, now):
+    """취소한 제안: 반응으로도 평가로도 세지 않는다."""
+    store.react(number, "cancelled", now, "cancel")
+    store.mark_suggestion_cancelled(number, now)
 
 
 def current(store) -> str | None:
@@ -102,7 +139,7 @@ def _blocked(blocks, cfg, ts, todo_key) -> bool:
     return True
 
 
-def _follow(auto, cfg, ts, todo_key):
+def _follow(auto, cfg, ts, todo_key, after=AUTO_AFTER_SEC):
     """확실한 틱(todo_key)이나 다른 틱(None)을 이어지는 구간에 반영한다.
 
     auto: {"seen": 마지막 틱, "runs": {key: [시작, 마지막 확실한 틱, 확실한 초]}}.
@@ -118,7 +155,7 @@ def _follow(auto, cfg, ts, todo_key):
         return None
     since, _, seconds = runs.get(todo_key, (to_text(ts), None, 0))
     runs[todo_key] = [since, to_text(ts), seconds + cfg.interval_sec]
-    if runs[todo_key][2] > AUTO_AFTER_SEC:
+    if runs[todo_key][2] > after:
         return todo_key, since
     return None
 
@@ -154,6 +191,7 @@ def process(store, cfg, records, name_of=lambda app, title: file_name(title)) ->
         auto = _load(store, "auto_run")
         blocks = _load(store, "auto_blocks")
         auto_started = False
+        after = ACTING_AFTER_SEC if acting(store) else AUTO_AFTER_SEC
 
         activities = []
         for record in records:
@@ -181,13 +219,13 @@ def process(store, cfg, records, name_of=lambda app, title: file_name(title)) ->
                     continue
                 sure = (not blocked and result.rule in SURE_RULES
                         and result.todo_key in open_keys)
-                found = _follow(auto, cfg, record.ts, result.todo_key if sure else None)
+                found = _follow(auto, cfg, record.ts, result.todo_key if sure else None, after)
                 if found:
                     key, since = found
                     last, break_start, auto = to_text(record.ts), "", {}
                     auto_started = True
                     store.add_decision(record.ts, observed(todo=key), "auto_start",
-                                       f"{AUTO_AFTER_SEC // 60}분 넘게 같은 할 일로 분류됨", None)
+                                       f"{after // 60}분 넘게 같은 할 일로 분류됨", None)
                 continue
             auto = {}
             last = to_text(record.ts)
@@ -214,4 +252,10 @@ def process(store, cfg, records, name_of=lambda app, title: file_name(title)) ->
         if auto_started:
             store.set_state("session_since", since)
             store.set_state("session_auto", "1")
+            if after == ACTING_AFTER_SEC:  # 알림은 coach 가 보낸다
+                title = next(t.title for t in todos if t.key == key)
+                if has_excluded_word(title, cfg.exclude_words):
+                    title = "할 일"
+                set_notice(store, {"name": title, "target": key, "key": key, "since": since,
+                                   "ts": to_text(records[-1].ts), "announced": False})
         return activities

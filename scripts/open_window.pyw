@@ -1,4 +1,4 @@
-"""deskmate: 주소로 불린다. 인자는 보지 않고 DeskMate 창만 연다."""
+"""deskmate: 와 deskmate-cancel: 주소로 불린다. 주소의 글자는 받지 않는다."""
 import sys
 from pathlib import Path
 
@@ -6,4 +6,4 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from deskmate.__main__ import main  # noqa: E402
 
-main(["open"])
+main(["cancel" if sys.argv[1:] == ["cancel"] else "open"])
