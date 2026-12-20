@@ -75,7 +75,7 @@ def test_plan_starts(store, data_dir, clock, value):
     made, _, sent = watch(store, data_dir, clock, **WORK)
     made.tick()
     assert started(store) == key
-    assert "가짜 기말 켰음 · [취소]" in sent and "가짜 기말 할 시간이에요" not in sent
+    assert "가짜 기말 켰음 [취소]" in sent and "가짜 기말 할 시간이에요" not in sent
     assert [r["source"] for r in store.launches()] == ["plan"]
     assert ("open", f"계획 시각이라 자동으로 켬: {key}") in decisions(data_dir)
     assert session.cancelable(store, clock.now()) == key
@@ -144,7 +144,7 @@ def test_confirmed_routine_opens_without_choosing(store, data_dir, clock, tmp_pa
     seed_activity(store, clock.now() + timedelta(seconds=5), 1, "rest")
     made, opener, sent = watch(store, data_dir, clock)
     made.tick()
-    assert len(opener.opened) == 1 and sent == ["fakegame 켰음 · [취소]"]
+    assert len(opener.opened) == 1 and sent == ["fakegame 켰음 [취소]"]
     assert ("open", "자동으로 켜기: routine:1") in decisions(data_dir)
     clock.advance(60)
     made.tick()
@@ -185,7 +185,7 @@ def test_cancel_todo_routine(store, data_dir, clock):
     store.add_routine(routine_row(id=1, kind="todo", value=key))
     made, _, sent = watch(store, data_dir, clock)
     made.tick()
-    assert started(store) == key and sent == ["가짜 보고서 작성 켰음 · [취소]"]
+    assert started(store) == key and sent == ["가짜 보고서 작성 켰음 [취소]"]
     clock.advance(30)
     assert cancel(store, clock) is True
     assert started(store) is None and store.launches() == []
@@ -207,7 +207,7 @@ def test_auto_start_after_one_minute(store, data_dir, probe, clock, recorder, va
     made, _, sent = watch(store, data_dir, clock)
     made.tick()
     made.tick()
-    assert sent.count("가짜 보고서 작성 켰음 · [취소]") == 1
+    assert sent.count("가짜 보고서 작성 켰음 [취소]") == 1
     assert ("auto_start", "1분 넘게 같은 할 일로 분류됨") in decisions(data_dir)
 
 
@@ -260,7 +260,7 @@ def test_line_for_thirty_seconds(store, probe, clock, recorder, title):
 
     auto_started(store, probe, clock, recorder, title)
     line = autos.line(store, clock.now())
-    assert line.endswith(" 켰음 · [취소]") and len(line) <= mini.LINE_MAX
+    assert line.endswith(" 켰음 [취소]") and len(line) <= mini.LINE_MAX
     assert line.startswith(title[:5]) and mini.label_text(store, clock.now()) == line
     clock.advance(31)
     assert autos.line(store, clock.now()) == ""
@@ -310,7 +310,7 @@ def test_toast_button(monkeypatch, button):
 
     seen = []
     monkeypatch.setattr(notify.subprocess, "run", lambda *a, **k: seen.append(k["env"]))
-    notify.show_toast("deskmate://open", "가짜 켰음 · [취소]", cancel=button)
+    notify.show_toast("deskmate://open", "가짜 켰음 [취소]", cancel=button)
     assert seen[0].get("DM_CANCEL", "") == (button or "")
 
 

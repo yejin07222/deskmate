@@ -50,7 +50,7 @@ def test_now_line(cfg, store, clock):
     a, _ = history(store)
     start(store, a, clock)
     clock.advance(12 * 60)
-    expected = "가짜 시험 준비 · 00:12:00 · 오늘 1시간 40분 · 이번 주 8시간 · 총 18시간"
+    expected = "가짜 시험 준비 · 00:12:00 · 오늘 1시간 40분, 이번 주 8시간, 총 18시간"
     assert expected in now_line(page(cfg, store, clock))
 
     start(store, a, clock)
@@ -76,8 +76,8 @@ def test_rows(cfg, store, clock):
     """7"""
     history(store)
     got = rows(page(cfg, store, clock))
-    assert "<small>이번 주 8시간 · 총 18시간</small>" in got["가짜 시험 준비"]
-    assert "<small>이번 주 0분 · 총 12분</small>" in got["가짜 실험 정리"]
+    assert "<small>이번 주 8시간, 총 18시간</small>" in got["가짜 시험 준비"]
+    assert "<small>이번 주 0분, 총 12분</small>" in got["가짜 실험 정리"]
 
 
 def test_no_record(cfg, store, clock):
@@ -85,4 +85,4 @@ def test_no_record(cfg, store, clock):
     key = add_todo(store)
     assert "<small>" not in page(cfg, store, clock)
     start(store, key, clock)
-    assert "00:00:00 · 오늘 0분 · 이번 주 0분 · 총 0분" in now_line(page(cfg, store, clock))
+    assert "00:00:00 · 오늘 0분, 이번 주 0분, 총 0분" in now_line(page(cfg, store, clock))

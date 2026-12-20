@@ -60,7 +60,7 @@ def test_why(store, data_dir):
     for back in (1, 2, 3):
         seed_activity(store, T0.replace(hour=14, minute=30) - timedelta(days=back), 20, "task", key)
     item = build(store, data_dir)[0]
-    assert item["why"] == "마감 4일 · 오늘 추천 30분 · 지난 3일 이 시간에 함"
+    assert item["why"] == "마감 4일, 오늘 추천 30분, 지난 3일 이 시간에 함"
 
 
 def day(store):
@@ -112,5 +112,5 @@ def test_accept_alert_and_result(store, data_dir, clock):
     clock.advance(2 * 3600)
     watcher.tick()
     done = [r[0] for r in rows(data_dir, "decisions", "reason")]
-    assert any(f"계획 14:00 {key} 60분 · 실제 42분" in r for r in done)
+    assert any(f"계획 14:00 {key} 60분, 실제 42분" in r for r in done)
     assert any(r.startswith("계획 수락") for r in done)

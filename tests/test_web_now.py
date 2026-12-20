@@ -13,7 +13,7 @@ import pytest
 from conftest import run_ticks
 from stage3 import Desk, Opener, add_todo, show, start, started
 
-FIRST = "열 창 없음 · 이번부터 기억"
+FIRST = "열 창 없음, 이번부터 기억"
 
 
 @pytest.fixture
@@ -165,7 +165,7 @@ def test_notice_opened_once(app, desk, cfg, store, probe, clock, opener):
     key = worked(desk, cfg, store, probe, clock)
     assert post(app, "/start", key=key)[0] == 303
     assert opener.opened == [desk.paths["report.docx"]]
-    assert "가짜 보고서 작성 시작 · 열음: 파일 1개" in page(app)
+    assert "가짜 보고서 작성 시작, 열음: 파일 1개" in page(app)
     assert "시작!" not in page(app)
 
 
@@ -177,7 +177,7 @@ def test_notice_counts_kinds(app, store, monkeypatch):
     monkeypatch.setattr(launcher, "targets", lambda *a: [
         (item, (item[1], None) if item[0] == "web" else item[1]) for item in items])
     post(app, "/start", key=add_todo(store, "가짜 일"))
-    assert "가짜 일 시작 · 열음: 파일 2개, 페이지 3개" in page(app)
+    assert "가짜 일 시작, 열음: 파일 2개, 페이지 3개" in page(app)
 
 
 def test_notice_failed(app, desk, cfg, store, probe, clock, opener):
@@ -195,7 +195,7 @@ def test_notice_already_open(app, desk, cfg, store, probe, clock, windows):
     windows.append(desk.report)
     post(app, "/start", key=key)
     text = page(app)
-    assert "시작 · 이미 열려 있음" in text and FIRST not in text
+    assert "시작, 이미 열려 있음" in text and FIRST not in text
 
 
 def test_notice_first_time_and_paused(app, store, clock):

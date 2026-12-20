@@ -88,8 +88,8 @@ def seed_week(store, now):
     store.answer_similar("my:3", True, now - timedelta(days=29))
 
 
-LINES = ["새로 배운 작업 환경: 할 일 2개 · 창 3개", "반복 일: 찾음 1 · 확인 1",
-         "제안 수락 3/4 (75%) · 관리 정도 더", "비슷한 이름 물려받기: 1"]
+LINES = ["새로 배운 작업 환경: 할 일 2개, 창 3개", "반복 일: 찾음 1, 확인 1",
+         "제안 수락 3/4 (75%), 관리 정도 더", "비슷한 이름 물려받기: 1"]
 
 
 def test_week_lines(store, cfg, clock):

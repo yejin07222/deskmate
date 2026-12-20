@@ -102,7 +102,7 @@ def test_shown_and_moves_down(app, store, clock):
     key = add(app, store, "가짜 목표 일", "10")
     assert post(app, "/add", title="가짜 오늘 마감", date="2026-12-02") == 303
     seed_activity(store, clock.now(), 20, "task", key)
-    assert "오늘 1시간 추천 · 20분 함" in row(app, "가짜 목표 일")
+    assert "오늘 1시간 추천, 20분 함" in row(app, "가짜 목표 일")
     assert titles(app) == ["가짜 오늘 마감", "가짜 목표 일"]
     assert "오늘 (2)" in re.sub(r"<[^>]+>", "", page(app))
 
@@ -118,14 +118,14 @@ def test_yesterday_counts(app, store, clock):
     """P-3: 어제까지 한 시간은 뺀다."""
     key = add(app, store, "가짜 목표 일", "10")
     seed_activity(store, clock.now() - timedelta(days=1), 300, "task", key)
-    assert "오늘 30분 추천 · 0분 함" in row(app, "가짜 목표 일")
+    assert "오늘 30분 추천, 0분 함" in row(app, "가짜 목표 일")
 
 
 def test_no_due(app, store):
     """P-3"""
     add(app, store, "가짜 마감 없는 목표", "3", date="")
     text = row(app, "가짜 마감 없는 목표")
-    assert "목표 3시간 · 누적 0분" in text and "추천" not in text
+    assert "목표 3시간, 누적 0분" in text and "추천" not in text
     assert page(app).index('data-group="long"') < page(app).index("가짜 마감 없는 목표")
 
 

@@ -78,7 +78,7 @@ def test_open_is_shown_not_reopened(cfg, store, clock, used, is_open):
     key, window = used
     opener = Opener()
     app = web.App(store, cfg, clock, opener, lambda: (window,) if is_open else ())
-    assert ("faketool · 열려 있음" in page(app)) is is_open
+    assert ("faketool, 열려 있음" in page(app)) is is_open
     assert request(app, "POST", "/start", token=app.token, key=key)[0] == 303
     assert bool(opener.programs) is not is_open
     assert ("열려 있음: faketool" in page(app)) is is_open

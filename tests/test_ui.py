@@ -80,7 +80,7 @@ def test_idle_top(app, store, clock):
     seed_activity(store, clock.now(), 5, "rest")
     box = top(page(app))
     assert "지금 하는 일 없음" in box and "00:00:00" in box and "쉬는 중" in box
-    assert "오늘 1:31 · 이번 주 1:31" in box
+    assert "오늘 1:31, 이번 주 1:31" in box
 
 
 def test_working_top(app, store, clock):

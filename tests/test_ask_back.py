@@ -128,7 +128,7 @@ def test_not_asked(make, store, probe, clock, blocked):
     case.watch(title, 600)
     # 확실한 경우는 1분 뒤 자동으로 시작하고 그것만 알린다 (PLAN.md ⑪-1)
     assert case.asked() == []
-    assert case.alerts.sent == (["가짜 보고서 작성 켰음 · [취소]"] if blocked == "certain" else [])
+    assert case.alerts.sent == (["가짜 보고서 작성 켰음 [취소]"] if blocked == "certain" else [])
 
 
 @pytest.mark.parametrize("title, button, picked, reaction, category", [

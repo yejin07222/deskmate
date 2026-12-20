@@ -34,7 +34,7 @@ def test_note_is_left_and_course(app, store):
     key = todos.add(store, "가짜 일", due="2026-12-08T23:59", course="가짜과목")
     store.set_setting("fold_long", "0")
     note = re.search(r'<span class="note">(.*?)</span></summary>', row(app, "가짜 일"), re.S)[1]
-    assert re.sub(r"<[^>]+>", "", note).startswith("D-") and note.count("·") == 1
+    assert re.sub(r"<[^>]+>", "", note).startswith("D-") and note.count("  ") == 1
     assert "직접 추가" not in page(app).split("<footer")[0].split('id="todos"')[1] and key
 
 
