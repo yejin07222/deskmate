@@ -239,6 +239,7 @@ class Demo:
         self.coach = coach.Coach(
             self.store, self.cfg, self.clock, notify=self.alerts.append, opener=self._open,
             list_windows=lambda: self.probe.windows, lms=lms, judge=judge, llm=llm)
+        self.coach.holding = False  # 장면을 누르면 바로 보이게 (틈을 기다리지 않는다)
         recent = [(path, now) for path in self._desk.paths.values()]
         self._recorder = _Recorder(self.cfg, self.store, self.probe, self.clock,
                                    recent=lambda: recent, coach=self.coach, judge=judge)

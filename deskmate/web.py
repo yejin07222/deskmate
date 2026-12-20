@@ -301,6 +301,7 @@ class App:
                 return self._reply(409, "그 일은 지금 하는 일이 아니에요. 새로고침해 주세요.")
             session.stop(self.store, now, self.cfg.interval_sec)
         control.set_hand_study(self.store, False)
+        self.store.set_state("finished_ts", to_text(now))  # 제안을 건넬 틈
 
     def _study_off(self, path, fields, now):
         control.set_hand_study(self.store, False)

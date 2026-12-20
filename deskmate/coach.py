@@ -2,11 +2,12 @@
 import json
 import os
 import threading
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import timedelta
 
 from . import (autos, control, decide, environment, launcher, lms_sync, plan, resume, review,
-               routine, session, study_off)
+               routine, session, study_off,
+               timing)
 from .classify import REST, STUDY, TASK
 from .decide import ASK, NONE, OPEN
 from .judge import open_todos, title_key
@@ -208,6 +209,14 @@ def react(store, cfg, number, button, now, open_windows, opener, playing=(),
     return True
 
 
+def _seen(context) -> str:
+    """결정 기록에 남기는 그때의 상태."""
+    return json.dumps({"category": context.category, "presence": context.presence,
+                       "rest_min": int(context.rest_sec // 60), "level": context.level,
+                       "recent_alerts": decide.recent_count(context),
+                       "hand_study": context.hand_study})
+
+
 class Coach:
     """lms 가 None 이면 LMS 과제는 확인할 수 없어 보내지 않는다."""
 
@@ -216,6 +225,7 @@ class Coach:
         self.store, self.cfg, self.clock = store, cfg, clock
         self.notify, self.opener = notify, opener
         self.list_windows, self.lms, self.enabled = list_windows, lms, enabled
+        self.holding = True  # 제안을 틈까지 모아 둔다. 데모는 끈다
         self.judge, self.llm = judge, llm
         self._lock = threading.Lock()  # 1분 확인과 이어하기가 겹치지 않게
         self._checked_at = None
@@ -231,6 +241,7 @@ class Coach:
             stopped = study_off.unannounced(self.store)
             if stopped:
                 self._say(now, stopped)
+            self._deliver(now)
             if self._checked_at is not None and now - self._checked_at < CHECK_EVERY:
                 return
             self._checked_at = now
@@ -460,6 +471,16 @@ class Coach:
     def _check(self, now, returned=None):
         context, choice = self._choose(now, returned)
         number, action, reason = None, choice.action, choice.reason
+        holds = choice.action != NONE and self._holds(context, choice)
+        waiting = timing.load(self.store) if holds else {}
+        # 시각이 중요한 반복 일 질문은 모아 둔 다른 제안을 밀어낸다.
+        if waiting and not (choice.kind == "routine" != waiting["choice"]["kind"]):
+            asked = decide._ask(context)  # 되묻기는 모아 둔 것에 밀리지 않는다
+            if asked:
+                choice, holds, action, reason = asked, False, asked.action, asked.reason
+            else:  # 다시 검토하지 않는다
+                action, reason = NONE, f"틈을 기다리는 중 ({choice.reason})"
+                choice = decide.Choice(NONE)
         if choice.action != NONE:
             self._called_llm = False
             reviewed = self._review(context, choice)
@@ -479,13 +500,81 @@ class Coach:
                     self.store.add_review(
                         now, choice.kind, choice.target, choice.action, reviewed["send"],
                         reviewed["reason"], reviewed["message"])
+            elif holds:
+                self._hold(context, choice, reviewed)
+                action, reason = "wait", f"틈을 기다림: {choice.reason}"
             else:
                 number = self._send(context, choice, returned, reviewed)
-        observed = {"category": context.category, "presence": context.presence,
-                    "rest_min": int(context.rest_sec // 60), "level": context.level,
-                    "recent_alerts": decide.recent_count(context),
-                    "hand_study": context.hand_study}
-        self.store.add_decision(now, json.dumps(observed), action, reason, number)
+        self.store.add_decision(now, _seen(context), action, reason, number)
+
+    def _holds(self, context, choice) -> bool:
+        """틈을 기다릴 제안인가. 급한 것과 내가 미뤄 둔 것은 바로 보낸다."""
+        return (self.holding and context.level != decide.STRICT
+                and choice.kind in timing.HELD_KINDS
+                and not choice.requested)
+
+    def _sentence(self, context, choice, reviewed) -> str:
+        message = self._message(context, choice)
+        if reviewed:
+            message = review.sentence(
+                reviewed["message"], self._name(context, choice)) or message
+        return message
+
+    def _hold(self, context, choice, reviewed):
+        timing.save(self.store, {
+            "since": to_text(context.now), "choice": asdict(choice),
+            "message": self._sentence(context, choice, reviewed), "reviewed": reviewed})
+
+    def _deliver(self, now):
+        """모아 둔 제안: 틈이 생겼거나 30분이 지났으면 보낸다."""
+        held = timing.load(self.store)
+        if not held:
+            return
+        since = from_text(held["since"])
+        choice = decide.Choice(**held["choice"])
+        paused = control.is_paused(self.store)
+        found = timing.moment(self.store, self.cfg, since, now)
+        if not found and not paused and now - since < timing.WAIT and since.date() == now.date():
+            return
+        context = self._context(now, None)
+        why = self._drop(context, choice, since)
+        if why is None and not found and context.presence == AWAY:
+            return  # 돌아오면 보낸다
+        timing.save(self.store, None)
+        if why:
+            self.store.add_decision(now, _seen(context), NONE,
+                                    f"기다리다 보내지 않음: {why} ({choice.reason})", None)
+            return
+        number = self._send(context, choice, None, held["reviewed"], held["message"])
+        how = f"기다렸다가 {found} 보냄" if found else "30분을 기다려 보냄"
+        self.store.add_decision(now, _seen(context), choice.action, f"{how} ({choice.reason})",
+                                number)
+
+    def _drop(self, context, choice, since) -> str | None:
+        now = context.now
+        key = todo_key_of(self.store, choice.kind, choice.target)
+        if context.paused:
+            return "일시정지"
+        if since.date() != now.date():
+            return "날짜가 바뀜"
+        # DeskMate 창을 연 것은 틈이다. 기록 제외 화면만 거른다.
+        last = self.store.records_between(now - timedelta(seconds=3 * self.cfg.interval_sec), now)
+        if last and last[-1].presence == EXCLUDED:
+            return "기록 제외"
+        if decide.in_class(now, self.cfg):
+            return "수업 시간"
+        if context.quiet_until and now < context.quiet_until:
+            return "조용한 시간"
+        if session.current(self.store):
+            return "이미 하는 일 있음"
+        if key and not any(t.key == key and not t.done and not t.submitted
+                           for t in context.todos):
+            return "끝난 할 일"
+        if choice.kind == "rest" and context.category == TASK:
+            return "이미 다시 하는 중"
+        if decide.recent_count(context) >= getattr(self.cfg, f"alerts_per_hour_{context.level}"):
+            return "한 시간 상한"
+        return None
 
     def _name(self, context, choice) -> str | None:
         if choice.kind == "routine":
@@ -529,12 +618,9 @@ class Coach:
             return resume.message(title)
         return f"쉰 지 {int(context.rest_sec // 60)}분 됐어요. 다시 시작할까요?"
 
-    def _send(self, context, choice, returned, reviewed=None) -> int:
+    def _send(self, context, choice, returned, reviewed=None, held=None) -> int:
         now = context.now
-        message = self._message(context, choice)
-        if reviewed:
-            message = review.sentence(
-                reviewed["message"], self._name(context, choice)) or message
+        message = held or self._sentence(context, choice, reviewed)
         target = choice.target
         if choice.kind == "classify":  # 답을 반영할 구간까지 남긴다
             since = self.judge.question(now)
