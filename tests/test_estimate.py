@@ -59,8 +59,9 @@ def teach(store, tmp_path, clock):
     store.track_windows([(window, None)], start, 15)
     seed_activity(store, start + timedelta(minutes=5), 5, "task", other, app="study.exe",
                   title="가짜 공부 프로그램")
-    store.see_web_tab(other, "whale.exe", "가짜 강의 페이지", "front", start + timedelta(minutes=1),
-                      10)
+    for number in range(15):  # 1분 넘게 봐야 배운다
+        store.see_web_tab(other, "whale.exe", "가짜 강의 페이지", "front",
+                          start + timedelta(seconds=60 + 5 * number), 10)
     for tab in store.web_tabs(other):
         store.set_web_tab_url(tab["id"], "https://example.com/lecture")
     return other
