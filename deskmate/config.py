@@ -27,6 +27,14 @@ class Config:
     interval_sec: int = 5
     idle_threshold_sec: int = 180
     long_idle_sec: int = 3600
+    idle_away_sec: int = 900  # 입력이 이만큼 없으면 공부 모드·문서여도 자리 비움
+    # 할 일 이름이나 연결 파일로 정해지지 않을 때 먼저 보는 프로그램 종류
+    game_programs: tuple[str, ...] = (
+        "League of Legends.exe", "LeagueClient.exe", "LeagueClientUx.exe")
+    work_programs: tuple[str, ...] = (
+        "hwp.exe", "winword.exe", "powerpnt.exe", "excel.exe", "onenote.exe", "acrord32.exe",
+        "acrobat.exe", "notepad.exe", "code.exe", "devenv.exe", "pycharm64.exe", "idea64.exe",
+        "windowsterminal.exe", "powershell.exe", "cmd.exe", "claude.exe")
     audio_peak_threshold: float = 0.001
     exclude_apps: tuple[str, ...] = ()
     exclude_words: tuple[str, ...] = ()

@@ -108,6 +108,9 @@ CREATE TABLE IF NOT EXISTS reviews(
 CREATE TABLE IF NOT EXISTS labels(
     ts TEXT PRIMARY KEY, stratum TEXT NOT NULL, weight REAL NOT NULL,
     category TEXT, todo_key TEXT, labeled_ts TEXT);
+CREATE TABLE IF NOT EXISTS tune_labels(
+    ts TEXT PRIMARY KEY, stratum TEXT NOT NULL, weight REAL NOT NULL,
+    category TEXT, todo_key TEXT, labeled_ts TEXT);
 CREATE TABLE IF NOT EXISTS eval_answers(
     ts TEXT NOT NULL, model TEXT NOT NULL, category TEXT, todo_key TEXT,
     PRIMARY KEY(ts, model));
@@ -117,7 +120,7 @@ TABLES = ("records", "audio", "events", "state", "idle_questions", "activity", "
           "launches", "launch_items", "resume_offers", "web_tabs",
           "decisions", "suggestions", "routines",
           "judgments", "companions", "llm_calls", "title_answers", "title_cache", "reviews",
-          "labels", "eval_answers", "env_removed", "similar_asks", "routine_auto", "day_plans", "plan_versions",
+          "labels", "tune_labels", "eval_answers", "env_removed", "similar_asks", "routine_auto", "day_plans", "plan_versions",
           "launch_cancelled", "suggestion_cancelled")
 # 앞뒤나 LLM 으로 정한 틱은 작업 환경(20)에 쓰지 않는다.
 _NOT_GUESSED = ("ts NOT IN (SELECT ts FROM judgments WHERE source IN ('llm', 'neighbor'))")
@@ -917,7 +920,7 @@ class Store:
     def judged_all(self) -> list[dict]:
         return self._rows(
             "SELECT r.ts, r.app, r.title, r.presence, r.reason, a.category, a.todo_key, a.file, "
-            "j.rules_category, j.rules_todo_key, j.vague "
+            "j.rules_category, j.rules_todo_key, j.rules_rule, j.vague "
             "FROM judgments j JOIN records r ON r.ts = j.ts JOIN activity a ON a.ts = j.ts "
             "ORDER BY j.ts")
 
@@ -925,6 +928,18 @@ class Store:
         """뽑은 순서."""
         return self._rows("SELECT ts, stratum, weight, category, todo_key, labeled_ts FROM labels "
                           "ORDER BY rowid")
+
+    def tune_labels(self) -> list[dict]:
+        """고치기용으로 보관한 정답."""
+        return self._rows("SELECT ts, stratum, weight, category, todo_key, labeled_ts "
+                          "FROM tune_labels ORDER BY rowid")
+
+    def keep_labels(self):
+        """지금 표본을 고치기용으로 옮긴다. 이미 보관한 것이 있으면 둔다."""
+        with self._lock, self._db:
+            if not self._db.execute("SELECT 1 FROM tune_labels").fetchone():
+                self._db.execute("INSERT INTO tune_labels SELECT ts, stratum, weight, category, "
+                                 "todo_key, labeled_ts FROM labels ORDER BY rowid")
 
     def clear_labels(self):
         with self._lock, self._db:

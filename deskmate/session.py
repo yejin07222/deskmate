@@ -2,7 +2,7 @@
 import json
 from datetime import timedelta
 
-from .classify import classify, named_todos
+from .classify import FLOW, context, classify, named_todos
 from .models import AWAY, OWN, Activity
 from .privacy import has_excluded_word
 from .store import from_text, observed, to_text
@@ -194,6 +194,9 @@ def process(store, cfg, records, name_of=lambda app, title: file_name(title)) ->
         after = ACTING_AFTER_SEC if acting(store) else AUTO_AFTER_SEC
 
         activities = []
+        span = timedelta(seconds=cfg.idle_away_sec + cfg.idle_threshold_sec)
+        history = (store.records_between(records[0].ts - max(span, FLOW), records[-1].ts)
+                   if records else [])
         for record in records:
             # 시작을 누르기 전의 빈칸 채우기 행은 시작한 일과 상관없다.
             if record.reason == OWN and record.presence != AWAY:
@@ -208,8 +211,11 @@ def process(store, cfg, records, name_of=lambda app, title: file_name(title)) ->
             if active and _seconds(record.ts, last) - cfg.interval_sec > BREAK_LIMIT_SEC:
                 key = active = None  # 일시정지나 기록기 꺼짐
             name = name_of(record.app, record.title) if record.title else None
+            flow, after_game = ((None, False) if record.presence == AWAY
+                                else context(history, cfg, record.ts))
             result = classify(record.app, record.title, record.presence, todos, cfg,
-                              started=active, links=links, file=name)
+                              started=active, links=links, file=name, flow=flow,
+                              after_game=after_game)
             activities.append(Activity(
                 record.ts, result.category, result.todo_key, result.rule, name))
             blocked = _blocked(blocks, cfg, record.ts, result.todo_key)
@@ -229,7 +235,7 @@ def process(store, cfg, records, name_of=lambda app, title: file_name(title)) ->
                 continue
             auto = {}
             last = to_text(record.ts)
-            if result.rule in (2, 4):
+            if result.rule in (2, 4, 9):
                 break_start = break_start or to_text(record.ts)
                 if _seconds(record.ts, break_start) + cfg.interval_sec > BREAK_LIMIT_SEC:
                     key = None

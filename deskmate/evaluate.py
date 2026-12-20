@@ -5,7 +5,7 @@
 import dataclasses
 from pathlib import Path
 
-from . import intervention_metrics, labels, launch_metrics, llm as llm_module
+from . import intervention_metrics, labels, launch_metrics, llm as llm_module, rejudge
 from .classify import REST, STUDY, TASK
 from .judge import Judge
 from .sanitize import blocked
@@ -33,10 +33,10 @@ def _score(pairs) -> dict:
             "weighted": sum(w for ok, w in pairs if ok) / total if total else None}
 
 
-def _labeled(store) -> list[tuple]:
+def _labeled(store, found=None) -> list[tuple]:
     """(정답 항목, 그 틱의 기록·분류)."""
     judged = {r["ts"]: r for r in store.judged_all()}
-    return [(item, judged[item["ts"]]) for item in labels.items(store)
+    return [(item, judged[item["ts"]]) for item in (labels.items(store) if found is None else found)
             if item["category"] not in (None, labels.SKIP) and item["ts"] in judged]
 
 
@@ -47,8 +47,22 @@ def _program_list(cfg, row) -> tuple:
     return (STUDY if row["app"].lower() in programs else REST), None
 
 
-def _classification(store, cfg) -> dict:
-    items = _labeled(store)
+def _classification(store, cfg, found=None) -> dict:
+    items = _labeled(store, found)
+    again = {item["ts"]: rejudge.predict(store, cfg, row) for item, row in items}
+    wrong = {}
+
+    def compare(name, predict):
+        """정답→판단 방향별 틀린 개수."""
+        counts = wrong[name] = {}
+        for item, row in items:
+            truth, got = (item["category"], item["todo_key"]), predict(row)
+            if got != truth:
+                there = _CATEGORY_NAMES.get(got[0], "없음")
+                if got[0] == truth[0] == TASK:
+                    there = "다른 할 일"
+                key = f"{_CATEGORY_NAMES[truth[0]]}→{there}"
+                counts[key] = counts.get(key, 0) + 1
 
     def score(predict):
         return _score([(predict(row) == (item["category"], item["todo_key"]), item["weight"])
@@ -73,12 +87,23 @@ def _classification(store, cfg) -> dict:
                                         for _, r in items)}
     final = score(lambda r: _predicted(r["category"], r["todo_key"]))
     ruled = score(rules)
+    compare("rules", rules)
+    compare("final", lambda r: _predicted(r["category"], r["todo_key"]))
+    compare("programs", lambda r: _program_list(cfg, r))
+    rejudged = {}
+    for name in ("rules", "final"):
+        def predict(row, name=name):
+            return again[row["ts"]][name]
+
+        rejudged[name] = score(predict)
+        compare(f"rejudged_{name}", predict)
     enough = len(items) >= labels.SIZE
     return {"labeled": len(items), "enough": enough,
             "passed": enough and final["accuracy"] >= MIN_ACCURACY
             and final["accuracy"] > ruled["accuracy"],
             "rules": ruled, "final": final,
-            "programs": score(lambda r: _program_list(cfg, r)), "models": models}
+            "programs": score(lambda r: _program_list(cfg, r)), "models": models,
+            "rejudged": rejudged, "wrong": wrong}
 
 
 # ---- 2 작업 환경, 3 이어하기 ----
@@ -128,7 +153,9 @@ def _routine(store) -> dict:
 
 
 def report(store, cfg, now) -> dict:
-    return {"classification": _classification(store, cfg),
+    kept = store.tune_labels()
+    return {"tune": _classification(store, cfg, kept) if kept else None,
+            "classification": _classification(store, cfg),
             "sample": labels.summary(store),
             "environment": _environment(store, now),
             "resume": _resume(store, now),
@@ -208,7 +235,13 @@ def _sample_lines(sample) -> list[str]:
     """정답 붙이기 표본을 뽑은 방법과 칸별 개수. 창 제목·할 일 이름은 없다."""
     if not sample:
         return []
-    if sample["period"]:
+    if sample["period"] and sample.get("test"):
+        since, until = sample["period"]
+        lines = [f"표본 기간: {since:%Y-%m-%d %H:%M} ~ {until:%Y-%m-%d %H:%M} (시험용)",
+                 f"뽑는 방법: 6시간대 × 최종 분류 칸에 고르게, 칸 안에서는 날짜를 돌아가며 무작위"
+                 f"(시드 {sample['seed']}), 같은 창은 {sample['apart_min']}분 이상 떨어져야 다시 뽑음. "
+                 "기록 제외 틱, DeskMate 자기 창 틱, 고치기용에 쓴 틱은 뺌. 빈 칸은 다른 칸에서 채움."]
+    elif sample["period"]:
         since, until = sample["period"]
         lines = [f"표본 기간: {since:%Y-%m-%d %H:%M} ~ {until:%Y-%m-%d %H:%M} "
                  f"(만든 날 포함 최근 {sample['days']}일)",
@@ -226,6 +259,29 @@ def _sample_lines(sample) -> list[str]:
     return lines + _table(("칸(시간대 / 그때 분류)", "뽑힘", "정답", "모름"), rows)
 
 
+def _compare_lines(c, tune) -> list[str]:
+    """시험용 표본: 기록 당시와 고친 규칙, 틀린 방향, 고치기용 한 줄."""
+    if not tune:
+        return []
+
+    def methods(part):
+        return (("규칙만 (기록 당시)", part["rules"], "rules"),
+                ("DeskMate (기록 당시)", part["final"], "final"),
+                ("규칙만 (고친 규칙)", part["rejudged"]["rules"], "rejudged_rules"),
+                ("DeskMate (고친 규칙)", part["rejudged"]["final"], "rejudged_final"),
+                ("프로그램 이름만", part["programs"], "programs"))
+
+    def directions(counts):
+        return ", ".join(f"{k} {n}" for k, n in sorted(counts.items(), key=lambda x: -x[1])) or "-"
+
+    rows = [(name, _percent(got["accuracy"]), _percent(got["weighted"]),
+             directions(c["wrong"][key])) for name, got, key in methods(c)]
+    one = ", ".join(f"{name} {_percent(got['accuracy'])}" for name, got, _ in methods(tune))
+    return ["", "판단 비교 (합격 여부는 기록 당시 판단으로 봄)", "",
+            *_table(("방법", "표본 정확도", "시간 비율 가중", "틀린 방향 (정답→판단)"), rows),
+            "", f"고치기용 {tune['labeled']}개(이 표본을 보고 규칙을 고침): {one}"]
+
+
 def render(report) -> str:
     c, e = report["classification"], report["environment"]
     r, y, s, v = (report[k] for k in ("resume", "routine", "suggestion", "review"))
@@ -237,6 +293,7 @@ def render(report) -> str:
     lines += _table(("방법", "표본 정확도", "시간 비율 가중", "답 없는 틱"),
                     [(name, _percent(got["accuracy"]), _percent(got["weighted"]), missing)
                      for name, got, missing in methods])
+    lines += _compare_lines(c, report.get("tune"))
     lines += ["", *_sample_lines(report.get("sample"))]
     lines += ["", "## 2 작업 환경: 비교", f"\"시작\" {e['launches']}번의 합.", ""]
     lines += _table(("방식", "빠뜨린 창", "필요 없던 창", "1분 안에 닫음"), [

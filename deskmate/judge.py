@@ -71,7 +71,8 @@ class Judge:
     def _vague(self, record, activity, todos, hand_study) -> bool:
         if hand_study or record.presence != ACTIVE or not record.title:
             return False
-        if activity.rule == 7:
+        # 프로그램 종류(10)나 흐름(11)으로 본 공부도 어느 할 일인지는 더 좁힐 수 있다.
+        if activity.rule == 7 or (activity.rule in (10, 11) and activity.category == STUDY):
             return bool(todos)
         return activity.rule == 8 and not any(
             has_excluded_word(text, self.cfg.rest_words)

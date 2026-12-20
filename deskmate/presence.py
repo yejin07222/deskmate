@@ -6,6 +6,8 @@ from .study import is_study_material
 def decide_presence(sample, cfg, hand_study: bool) -> tuple[str, str]:
     if not sample.locked and sample.idle_seconds < cfg.idle_threshold_sec:
         return ACTIVE, "input"
+    if sample.idle_seconds >= cfg.idle_away_sec:
+        return AWAY, "lock" if sample.locked else "idle_away"
     if hand_study:
         return READING, "hand_study"
     if sample.locked:

@@ -2,16 +2,17 @@
 import argparse
 import sys
 import threading
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import (appwindow, autos, autostart, coach, control, evaluate, history, launcher, lms_sync, media,
+from . import (appwindow, autos, autostart, coach, control, evaluate, history, labels, launcher, lms_sync, media,
                mini, notify, protocol, recent_files, supervisor, titles, todos, tray, web)
 from . import llm as llm_module
 from .canvas import CanvasClient, CanvasError
 from .config import CONFIG_PATH, PROJECT_ROOT, ConfigError, load_config
 from .envfile import load_token
 from .judge import Judge
+from .models import KST
 from .recorder import Recorder, SystemClock
 from .store import Store
 
@@ -401,6 +402,10 @@ def _parser():
     score = commands.add_parser("eval", help="합격 기준 1~5 계산")
     score.add_argument("--models", help="쉼표로 나눈 모델 이름. 정답 붙은 틱을 다시 묻는다")
     score.add_argument("--allow-api", action="store_true", help="Claude 모델 사용 (비용)")
+    draw = commands.add_parser("label-test", help="시험용 정답 표본 뽑기")
+    draw.add_argument("--since", required=True, help="YYYY-MM-DD")
+    draw.add_argument("--until", required=True, help="YYYY-MM-DD (그날까지)")
+    draw.add_argument("--seed", type=int, required=True)
     demo = commands.add_parser("demo", help="가짜 데이터로 돌려보기")
     demo.add_argument("--port", type=int, default=8766)
     demo.add_argument("--ollama", action="store_true", help="가짜 답 대신 내 Ollama 사용")
@@ -490,6 +495,16 @@ def main(argv=None) -> int:
             return _sync(cfg, store)
         elif args.command == "todo":
             return _todo(args, store)
+        elif args.command == "label-test":
+            count = labels.draw_test(
+                store, cfg, datetime.fromisoformat(args.since).replace(tzinfo=KST),
+                datetime.fromisoformat(args.until).replace(hour=23, minute=59, second=59,
+                                                           tzinfo=KST), args.seed)
+            if not count:
+                print(f"{labels.SIZE}개를 채울 기록이 없어 그대로 뒀어요.")
+                return 1
+            print(f"시험용 {count}개를 뽑았어요. 고치기용 {len(store.tune_labels())}개는 보관했어요.")
+            print("\n".join(evaluate._sample_lines(labels.summary(store))))
         elif args.command == "eval":
             return _eval(args, cfg, store)
         elif args.command == "wipe":

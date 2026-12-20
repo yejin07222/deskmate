@@ -1275,6 +1275,9 @@ class App:
             item = next((i for i in items if i["category"] is None), None)
             item = item if done < labels.SIZE else None
         body = f'{home}<p class="count">{done} / {labels.SIZE}</p>'
+        if self.store.get_state("label_test"):
+            since, until = labels.period(self.store)
+            body += f'<p class="sub">시험용 표본 {since:%m-%d} ~ {until:%m-%d}</p>'
         if item:
             body += ("<p class=\"sub\">숫자 키로 고르면 바로 저장돼요. 0·스페이스는 모르겠음, "
                      "백스페이스는 바로 전 것 다시 고르기.</p>" + self._label_item(item, back))

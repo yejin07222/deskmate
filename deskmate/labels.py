@@ -33,10 +33,11 @@ def _period_for(now) -> tuple:
 
 def _eligible(store, cfg, since=None, until=None) -> list[dict]:
     """since·until 이 없으면(예전 방식 표본) 기간을 가리지 않는다."""
+    kept = {i["ts"] for i in store.tune_labels()}
     low = to_text(since) if since else ""
     high = to_text(until) if until else "~"
     return [r for r in store.judged_all()
-            if low <= r["ts"] <= high
+            if low <= r["ts"] <= high and r["ts"] not in kept
             and r["category"] is not None and r["presence"] != "excluded" and r["reason"] != OWN
             and not any(has_excluded_word(t, cfg.exclude_words) for t in (r["app"], r["title"]))]
 
@@ -80,29 +81,47 @@ def make_sample(store, cfg, now, seed=SEED) -> int:
             return len(old)
         since, until = _period_for(now)
         rows = _eligible(store, cfg, since, until)
-        queues, seen, picked = _queues(rows, random.Random(seed)), {}, []
-        while len(picked) < SIZE and queues:
-            for cell in list(queues):
-                row = _take(queues[cell], seen)
-                if row is None:
-                    del queues[cell]
-                elif len(picked) < SIZE:
-                    picked.append((cell, row))
-        if len(picked) < SIZE:
-            return 0
-        population, sampled = {}, {}
-        for row in rows:
-            cell = stratum(row["ts"], row["category"])
-            population[cell] = population.get(cell, 0) + 1
-        for cell, _ in picked:
-            sampled[cell] = sampled.get(cell, 0) + 1
-        random.Random(seed).shuffle(picked)  # 칸 순서로 분류를 짐작하지 못하게
-        store.clear_labels()
-        store.set_state("label_since", to_text(since))
-        store.set_state("label_until", to_text(until))
-        store.add_labels([(row["ts"], cell, population[cell] / sampled[cell])
-                          for cell, row in picked])
-        return len(picked)
+        return _store(store, rows, since, until, seed)
+
+
+def draw_test(store, cfg, since, until, seed) -> int:
+    """지정한 기간에서 시험용을 뽑고 지금 표본은 고치기용으로 보관한다. 모자라면 그대로 둔다."""
+    with store.locked():
+        if store.get_state("label_test"):
+            return len(store.labels())
+        used = {i["ts"] for i in store.labels()}
+        rows = [r for r in _eligible(store, cfg, since, until) if r["ts"] not in used]
+        return _store(store, rows, since, until, seed, test=True)
+
+
+def _store(store, rows, since, until, seed, test=False) -> int:
+    queues, seen, picked = _queues(rows, random.Random(seed)), {}, []
+    while len(picked) < SIZE and queues:
+        for cell in list(queues):
+            row = _take(queues[cell], seen)
+            if row is None:
+                del queues[cell]
+            elif len(picked) < SIZE:
+                picked.append((cell, row))
+    if len(picked) < SIZE:
+        return 0
+    population, sampled = {}, {}
+    for row in rows:
+        cell = stratum(row["ts"], row["category"])
+        population[cell] = population.get(cell, 0) + 1
+    for cell, _ in picked:
+        sampled[cell] = sampled.get(cell, 0) + 1
+    random.Random(seed).shuffle(picked)  # 칸 순서로 분류를 짐작하지 못하게
+    if test:
+        store.keep_labels()
+        store.set_state("label_test", "1")
+    store.clear_labels()
+    store.set_state("label_since", to_text(since))
+    store.set_state("label_until", to_text(until))
+    store.set_state("label_seed", str(seed))
+    store.add_labels([(row["ts"], cell, population[cell] / sampled[cell])
+                      for cell, row in picked])
+    return len(picked)
 
 
 def items(store) -> list[dict]:
@@ -126,7 +145,8 @@ def summary(store) -> dict:
             cell["skipped"] += 1
         elif item["category"] is not None:
             cell["labeled"] += 1
-    return {"period": period(store), "days": DAYS, "seed": SEED, "apart_min": APART.seconds // 60,
+    return {"period": period(store), "days": DAYS, "seed": int(store.get_state("label_seed") or SEED),
+            "test": bool(store.get_state("label_test")), "apart_min": APART.seconds // 60,
             "cells": dict(sorted(cells.items())),
             "skipped": sum(c["skipped"] for c in cells.values())}
 
