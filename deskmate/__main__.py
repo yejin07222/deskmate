@@ -2,10 +2,11 @@
 import argparse
 import sys
 import threading
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import (appwindow, autos, autostart, coach, control, evaluate, history, labels, launcher, lms_sync, media,
+from . import (appwindow, autos, autostart, coach, control, estimate, evaluate, history, labels, launcher, lms_sync, media,
                mini, notify, protocol, recent_files, study_off, supervisor, titles, todos, tray, web)
 from . import llm as llm_module
 from .canvas import CanvasClient, CanvasError
@@ -184,6 +185,20 @@ def _page_url(cfg) -> str:
     return f"http://127.0.0.1:{cfg.web_port}/"
 
 
+def _file_candidates(cfg):
+    """추정에 쓸 파일 목록: 최근 파일, 다운로드, 검색 폴더. 5분 동안 다시 읽지 않는다."""
+    cached = {}
+
+    def listed():
+        if not cached or time.monotonic() - cached["at"] > 300:
+            folders = dict.fromkeys([str(Path.home() / "Downloads"), *cfg.search_folders])
+            recent = recent_files.read_recent(recent_files.default_recent_folder())
+            cached.update(at=time.monotonic(), found=estimate.candidates(recent, folders))
+        return cached["found"]
+
+    return listed
+
+
 def _start_web(cfg, store, clock, log, reader, llm_on=None):
     """페이지 서버를 스레드로 띄운다. 실패해도(포트 사용 중 등) 기록은 계속한다."""
     # comtypes 는 처음 import 한 스레드에서 COM 을 초기화한다. 그 스레드는 메인이어야
@@ -196,7 +211,8 @@ def _start_web(cfg, store, clock, log, reader, llm_on=None):
                   lambda: winapi.list_windows(web.PAGE_TITLE),
                   resolve=lambda: history.resolve(store, cfg, clock.now()),
                   playing=reader.sessions, llm_on=llm_on,
-                  pick=lambda: filepick.pick_image(web.PAGE_TITLE, images.MAX_FILE))
+                  pick=lambda: filepick.pick_image(web.PAGE_TITLE, images.MAX_FILE),
+                  guess=_file_candidates(cfg))
     try:
         server = web.make_server(app, cfg.web_port)
     except (OSError, OverflowError) as e:

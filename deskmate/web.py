@@ -9,7 +9,7 @@ from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from . import (__version__, coach, control, decide, env_remove, environment, goal, history, images, judge, labels,
+from . import (__version__, coach, control, decide, env_remove, environment, estimate, goal, history, images, judge, labels,
                launcher, mini, page, plan, resume, routine, session, similar, study_off,
                todos, totals, tray, views, weekly)
 from .config import CONFIG_PATH, PROJECT_ROOT, WEEKDAYS
@@ -81,7 +81,8 @@ def short_course(name: str) -> str:
 
 class App:
     def __init__(self, store, cfg, clock, opener, list_windows, resolve=None, playing=None,
-                 llm_on=None, config_path=CONFIG_PATH, pick=None):
+                 llm_on=None, config_path=CONFIG_PATH, pick=None, guess=None):
+        self.guess = guess  # () -> [(경로, 수정 시각)]. 배운 창이 없는 일의 추정에 쓴다
         self.pick = pick  # () -> 고른 그림 파일 내용 | None(닫음). DeskMate 가 띄우는 열기 창
         self.llm_on = llm_on  # 로컬 AI 를 쓸 수 있는지. 모르면 None
         self.config_path = config_path  # 열기만 하고 읽지 않는다
@@ -196,11 +197,12 @@ class App:
         coach.accept_by_start(self.store, key, now)
         if path == "/start":
             # 기억해 둔 것이 있는지. 모두 이미 열려 있는 것과 처음인 것을 가른다.
-            env = environment.build(self.store, key, now, self.cfg.interval_sec)
+            env, _ = self._env(key)
             env_remove.update(self.store, key, now)
             known = launcher.targets(self.store, self.cfg, env, key)
             number = launcher.launch(self.store, self.cfg, key, now, windows, self.opener,
-                                     playing=self._playing())
+                                     playing=self._playing(),
+                                     guess=lambda env: self._fill(key, env))
             self._notice = self._opened(todo.title, number, known) + self._open_names(
                 key, number, known)
         else:  # 이어하기는 브라우저가 닫힌 경우에만 주소를 연다
@@ -268,7 +270,10 @@ class App:
                   ("페이지", kinds.count("web") + kinds.count("url")))
         opened = ", ".join(f"{name} {n}개" for name, n in counts if n)
         failed = len(ours) - len(kinds)
-        if opened:
+        guessed = self.store.guessed(number)
+        if guessed:
+            text = f"{title} 시작, 추정으로 {len(guessed)}개 열음"
+        elif opened:
             text = f"{title} 시작 · 열음: {opened}"
         elif failed:
             text = f"{title} 시작"
@@ -319,7 +324,8 @@ class App:
             self._resolve_urls()
             windows, playing = self.list_windows(), self._playing()
         if not coach.react(self.store, self.cfg, number, button, now, windows, self.opener,
-                           playing=playing, choice=fields.get("choice") or None):
+                           playing=playing, choice=fields.get("choice") or None,
+                           guess=self._fill):
             return self._reply(404, "답할 수 없는 제안")
 
     def _level(self, path, fields, now):
@@ -619,8 +625,19 @@ class App:
                             else ("/done", "☐", "완료"))
         return self._form(path, mark, style="check", aria=aria, key=todo.key)
 
+    def _fill(self, key, env) -> tuple:
+        """(환경, 추정한 항목). 파일 목록을 받지 않았으면 추정하지 않는다."""
+        if self.guess is None:
+            return env, set()
+        return estimate.fill(self.store, self.cfg, key, env, self.clock.now(), self.guess,
+                             short_course)
+
+    def _env(self, key) -> tuple:
+        return self._fill(key, environment.build(self.store, key, self.clock.now(),
+                                                 self.cfg.interval_sec))
+
     def _targets(self, key) -> list[tuple]:
-        env = environment.build(self.store, key, self.clock.now(), self.cfg.interval_sec)
+        env, _ = self._env(key)
         return [item for item, _ in launcher.targets(self.store, self.cfg, env, key)]
 
     def _item_name(self, kind, value, titles) -> str | None:
@@ -647,13 +664,15 @@ class App:
         windows, base, playing = self._shown
         opened = (set(base[0]), *base[1:])
         opened[0].update(launcher.open_web_items(self.store, self.cfg, key, windows, playing))
+        guessed = self._env(key)[1]
         for kind, value in self._targets(key):
             name = self._item_name(kind, value, titles)
             if name:
                 state = " · 열려 있음" if launcher.is_open((kind, value), opened) else ""
                 drop = self._form("/env/remove", "✕", style="x", aria="빼기",
                                   values={"key": key, "kind": kind, "item": value})
-                chips.append(f'<span class="chip">{html.escape(name)}{state}{drop}</span>')
+                mark = "<small>추정</small>" if (kind, value) in guessed else ""
+                chips.append(f'<span class="chip">{html.escape(name)}{mark}{state}{drop}</span>')
         empty = "" if chips else "아직 배운 창 없음"
         gone = env_remove.chips(self.store, key, self.clock.now())
         for kind, value, how in gone:

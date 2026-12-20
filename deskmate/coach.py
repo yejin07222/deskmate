@@ -118,7 +118,7 @@ def _running(store, cfg, row, windows) -> bool:
     return launcher.is_open((kind, value.lower() if kind == "program" else value), opened)
 
 
-def _open_target(store, cfg, kind, target, now, open_windows, opener, playing=()):
+def _open_target(store, cfg, kind, target, now, open_windows, opener, playing=(), guess=None):
     if kind == "routine":
         row = _routine_of(store, target)
         return row and _open_routine(store, cfg, row, now, open_windows, opener, playing)
@@ -127,7 +127,7 @@ def _open_target(store, cfg, kind, target, now, open_windows, opener, playing=()
     if target is None:
         return None
     return launcher.launch(store, cfg, target, now, open_windows, opener,
-                           source="suggestion", playing=playing)
+                           source="suggestion", guess=guess and (lambda env: guess(target, env)), playing=playing)
 
 
 def _correct_break(store, cfg, until, now):
@@ -180,7 +180,7 @@ def _answer_ask(store, cfg, row, button, choice, now) -> bool:
 
 
 def react(store, cfg, number, button, now, open_windows, opener, playing=(),
-          choice=None) -> bool:
+          choice=None, guess=None) -> bool:
     """버튼 하나. 없거나 만료됐거나 이미 답한 제안이면 False."""
     row = next((r for r in open_suggestions(store, now) if r["id"] == number), None)
     if row is None:
@@ -195,7 +195,7 @@ def react(store, cfg, number, button, now, open_windows, opener, playing=(),
         return False
     if button == "start":
         launched = _open_target(store, cfg, row["kind"], row["target"], now, open_windows,
-                                opener, playing)
+                                opener, playing, guess)
         if launched:
             store.set_suggestion_launch(number, launched)
     elif button == "stop":

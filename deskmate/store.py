@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS files(name TEXT PRIMARY KEY, path TEXT NOT NULL, seen
 CREATE TABLE IF NOT EXISTS launches(
     id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, source TEXT NOT NULL,
     todo_key TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS launch_guessed(
+    launch_id INTEGER NOT NULL, kind TEXT NOT NULL, item TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS launch_items(
     launch_id INTEGER NOT NULL, "set" TEXT NOT NULL, kind TEXT NOT NULL, item TEXT NOT NULL,
     result TEXT NOT NULL);
@@ -121,7 +123,7 @@ TABLES = ("records", "audio", "events", "state", "idle_questions", "activity", "
           "decisions", "suggestions", "routines",
           "judgments", "companions", "llm_calls", "title_answers", "title_cache", "reviews",
           "labels", "tune_labels", "eval_answers", "env_removed", "similar_asks", "routine_auto", "day_plans", "plan_versions",
-          "launch_cancelled", "suggestion_cancelled")
+          "launch_cancelled", "suggestion_cancelled", "launch_guessed")
 # 앞뒤나 LLM 으로 정한 틱은 작업 환경(20)에 쓰지 않는다.
 _NOT_GUESSED = ("ts NOT IN (SELECT ts FROM judgments WHERE source IN ('llm', 'neighbor'))")
 # 할 일과 LMS 내용. 기본 wipe 는 남기고 wipe --all 만 지운다.
@@ -825,6 +827,16 @@ class Store:
     def llm_call_count(self, day: str) -> int:
         return self._rows("SELECT COUNT(*) AS n FROM llm_calls WHERE substr(ts, 1, 10) = ? "
                           "AND purpose != 'eval'", (day,))[0]["n"]
+
+    def add_guessed(self, launch_id, items):
+        """추정으로 연 항목. 나중에 따로 센다."""
+        with self._lock, self._db:
+            self._db.executemany("INSERT INTO launch_guessed VALUES (?, ?, ?)",
+                                 [(launch_id, kind, item) for kind, item in items])
+
+    def guessed(self, launch_id) -> set:
+        return {(r["kind"], r["item"]) for r in self._rows(
+            "SELECT kind, item FROM launch_guessed WHERE launch_id = ?", (launch_id,))}
 
     def add_llm_call(self, ts, purpose, model, sent) -> int:
         with self._lock, self._db:

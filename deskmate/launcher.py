@@ -122,14 +122,16 @@ def open_one(store, cfg, kind, value, windows, opener) -> bool:
 
 
 def launch(store, cfg, key, now, open_windows, opener, source="start", only=None,
-           until=None, playing=()) -> int:
+           until=None, playing=(), guess=None) -> int:
     """key 의 작업 환경을 열고 기록한다. only 가 있으면 그 항목들만 연다.
 
+    guess(env) -> (env, 추정한 항목): 배운 것이 없을 때 채운다.
     until: 주소를 고를 작업 구간의 끝. playing: 재생 중인 MediaSession (이미 열린 것으로 본다).
     """
     env_remove.update(store, key, now)
     previous = environment.last_session(store, key, now)
     env = environment.build(store, key, until or now, cfg.interval_sec)
+    env, guessed = guess(env) if guess else (env, set())
     opened = open_items(cfg, open_windows)
     opened[0].update(open_web_items(store, cfg, key, open_windows, playing))
     companions = {("program", app) for app, _ in env.programs if app not in env.used}
@@ -156,4 +158,7 @@ def launch(store, cfg, key, now, open_windows, opener, source="start", only=None
             result = "failed"
         rows.append(("ours", item, result))
     rows += [("all_previous", item, "") for item in previous]
-    return store.add_launch(now, source, key, rows)
+    number = store.add_launch(now, source, key, rows)
+    store.add_guessed(number, [item for kind, item, result in rows
+                               if kind == "ours" and result == "ok" and item in guessed])
+    return number
