@@ -173,3 +173,15 @@ def test_panel(case):
     assert case.post("/video/scene", scene="party") == 400
     assert case.post("/video/scene", scene="plan", token="x") == 403
     assert "조작판" not in case.get()  # 메인 창(영상에 나오는 화면)에는 없다
+
+
+def test_turn_off(case):
+    """2: 조작판 버튼이나 끄기 명령으로 끝낸다."""
+    from deskmate.video import request_stop
+
+    assert not case.video.stopping()
+    assert case.post("/video/off") == 303 and case.video.stopping()
+    case.video.clear_stop()
+    request_stop(case.video.folder)
+    assert case.video.stopping()
+    assert "데모 끄기" in case.get("/video/panel")
