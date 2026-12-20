@@ -12,7 +12,8 @@ from .store import to_text
 
 OLLAMA, ANTHROPIC = "ollama", "anthropic"
 DEFAULT_MODELS = {OLLAMA: "gemma3:4b", ANTHROPIC: "claude-haiku-5-5"}
-TIMEOUT_SEC = {OLLAMA: 60, ANTHROPIC: 20}
+TIMEOUT_SEC = {OLLAMA: 180, ANTHROPIC: 20}  # CPU 에서 새로 불러오면 80초쯤
+WAITS = ("classify", "eval")  # 앞 호출을 기다린다. 알림 쪽은 밀리지 않게 바로 포기한다
 MAX_TOKENS = 256
 COOLDOWN = timedelta(minutes=10)
 
@@ -76,6 +77,7 @@ class LLM:
         self._client = None
         self._retry_at = None
         self._lock = threading.Lock()
+        self._busy = threading.Lock()  # 한 번에 하나만 부른다
 
     @property
     def available(self) -> bool:
@@ -92,6 +94,14 @@ class LLM:
                 and self.used_today() < self.cfg.llm_daily_limit)
 
     def ask(self, purpose: str, payload: dict, schema: dict) -> dict | None:
+        if not self._busy.acquire(blocking=purpose in WAITS):
+            return None
+        try:
+            return self._call(purpose, payload, schema)
+        finally:
+            self._busy.release()
+
+    def _call(self, purpose, payload, schema) -> dict | None:
         sent = json.dumps(payload, ensure_ascii=False)
         with self._lock:  # 상한 확인과 기록을 묶는다
             if not self.ready():
@@ -106,6 +116,8 @@ class LLM:
                 raise _Failed("invalid")
         except Exception as e:
             kind = e.args[0] if isinstance(e, _Failed) else type(e).__name__
+            if isinstance(e, urllib.error.URLError) and isinstance(e.reason, Exception):
+                kind += f" {type(e.reason).__name__}"
             self.store.finish_llm_call(number, None, None, kind)
             self._retry_at = self.clock.now() + COOLDOWN
             return None

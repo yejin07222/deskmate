@@ -1145,6 +1145,8 @@ class App:
         ai += f" · {html.escape(self.cfg.llm_provider)}"
         if error:
             ai += f" · 마지막 오류 {html.escape(error)}"
+            if self.cfg.llm_provider == "ollama" and error.startswith("URLError"):
+                ai += " (Ollama가 꺼져 있는 것 같아요)"
         # 켜짐 = 기록 중. 끄면 일시정지(/pause on=1)
         pause = self._switch("/pause", "기록", not paused, invert=True)
         themes = "".join(
