@@ -123,8 +123,11 @@ def test_routine_question(case):
 def test_similar_name(case):
     """2"""
     case.video.scene("similar")
-    assert case.post("/start", key=case.key("이산구조 과제 4")) == 303
-    assert "비슷해 보여요" in case.get()
+    app = case.video.app
+    body = urlencode({"token": app.token, "key": case.key("이산구조 과제 4")}).encode()
+    status, _, page = app.handle("POST", "/start",
+                                 {"Host": f"127.0.0.1:{app.cfg.web_port}"}, body)
+    assert status == 200 and "비슷해 보여요" in page.decode()
 
 
 def test_suggestion_after_finish(case):
