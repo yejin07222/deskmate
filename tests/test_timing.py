@@ -152,3 +152,16 @@ def test_review_not_repeated(case):
     coach = held(case)
     live(case, coach, 600)
     assert asked == ["review"]
+
+
+def test_reviewed_sentence_kept(case, store):
+    """3"""
+    class Model:
+        def ask(self, purpose, payload, schema):
+            return {"send": True, "reason": "가짜", "message": "{todo} 해볼까요?"}
+
+    case.extra = {"llm": Model()}
+    coach = held(case)
+    store.set_state("finished_ts", (case.clock.now() + TICK).isoformat())
+    live(case, coach, 5)
+    assert case.alerts.sent == ["가짜 보고서 작성 해볼까요?"]
