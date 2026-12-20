@@ -50,7 +50,7 @@ def test_ollama_request(store, data_dir, clock, settings, url, model):
     (request,) = sdk.requests
     assert sdk.clients == []  # 외부 SDK 는 만들지 않는다
     assert (request["method"], request["url"]) == ("POST", url + "/api/chat")
-    assert request["timeout"] == 60
+    assert request["timeout"] == 180
     body = request["body"]
     assert body["model"] == model and body["stream"] is False
     assert schema_of(request) == SCHEMA
