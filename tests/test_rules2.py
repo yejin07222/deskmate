@@ -227,3 +227,20 @@ def test_report(store, cfg, clock):
     for part in ("기록 당시", "고친 규칙", "틀린 방향", "고치기용", "시드 7"):
         assert part in text, part
     assert "가짜 창" not in text and "가짜 비밀 과제" not in text and key not in text
+
+
+def test_program_study_can_still_be_narrowed(store, cfg, clock):
+    """1: 문서·코딩의 "공부"는 AI 와 앞뒤 흐름이 할 일로 좁힐 수 있고, 게임의 휴식은 아니다."""
+    from deskmate.judge import Judge
+    from deskmate.models import Activity, Record
+
+    key = add_todo(store)
+    for back, app, category, rule, vague in ((2, "hwp.exe", "study", 10, True),
+                                             (1, GAME, "rest", 9, False)):
+        ts = clock.now() - timedelta(seconds=5 * back)
+        record = Record(ts, app, "가짜 창", "active", "input")
+        store.insert_records([record])
+        store.add_activities([Activity(ts, category, None, rule)])
+        Judge(store, cfg).apply([record], [Activity(ts, category, None, rule)])
+        assert bool(store.judged_between(ts, ts)[0]["vague"]) is vague, app
+    assert key

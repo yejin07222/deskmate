@@ -73,7 +73,7 @@ def test_after_start_everything_is_the_task(cfg, app, title):
 
 
 @pytest.mark.parametrize("app, title, category", [
-    (*WORK[0], "study"), (*WORK[1], "rest"), (*WORK[2], "rest"), (*WORK[3], "rest")])
+    (*WORK[0], "study"), (*WORK[1], "rest"), (*WORK[2], "rest"), (*WORK[3], "study")])
 def test_without_start_current_rules(cfg, app, title, category):
     """16-D"""
     result = _classify(cfg, title, app=app)
