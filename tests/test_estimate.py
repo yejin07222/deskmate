@@ -100,8 +100,7 @@ def test_same_course_programs(made, store, clock):
     key = add(store, "가짜 첫 일")
     request_start(app, key)
     assert "study.exe" in opened(opener)
-    assert any(isinstance(t, tuple) and t[0] == "https://example.com/lecture"
-               for t in opener.opened)
+    assert "https://example.com/lecture" in opener.opened
     (launch,) = [r for r in store.launches() if r["todo_key"] == key]
     assert ("program", "study.exe") in store.guessed(launch["id"])
 
