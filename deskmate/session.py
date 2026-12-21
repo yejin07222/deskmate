@@ -2,7 +2,7 @@
 import json
 from datetime import timedelta
 
-from .classify import FLOW, context, classify, named_todos
+from .classify import FLOW, context, classify, is_messenger, named_todos
 from .models import AWAY, OWN, Activity
 from .privacy import has_excluded_word
 from .store import from_text, observed, to_text
@@ -235,7 +235,9 @@ def process(store, cfg, records, name_of=lambda app, title: file_name(title)) ->
                 continue
             auto = {}
             last = to_text(record.ts)
-            if result.rule in (2, 4, 9):
+            if result.rule in (2, 4, 9) or (
+                    result.category is not None and result.rule != 3
+                    and is_messenger(record.app, cfg)):
                 break_start = break_start or to_text(record.ts)
                 if _seconds(record.ts, break_start) + cfg.interval_sec > BREAK_LIMIT_SEC:
                     key = None

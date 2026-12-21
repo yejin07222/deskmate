@@ -35,6 +35,8 @@ class Config:
         "hwp.exe", "winword.exe", "powerpnt.exe", "excel.exe", "onenote.exe", "acrord32.exe",
         "acrobat.exe", "notepad.exe", "code.exe", "devenv.exe", "pycharm64.exe", "idea64.exe",
         "windowsterminal.exe", "powershell.exe", "cmd.exe", "claude.exe")
+    # "시작"한 일이 있어도 그 일로 치지 않는 메신저 (원래 규칙으로 분류하고 쉬는 시간처럼 센다)
+    messenger_programs: tuple[str, ...] = ("discord.exe", "kakaotalk.exe")
     audio_peak_threshold: float = 0.001
     exclude_apps: tuple[str, ...] = ()
     exclude_words: tuple[str, ...] = ()

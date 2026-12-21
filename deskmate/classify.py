@@ -28,6 +28,10 @@ def program_kind(app, cfg) -> str | None:
     return None
 
 
+def is_messenger(app, cfg) -> bool:
+    return (app or "").lower() in {p.lower() for p in cfg.messenger_programs}
+
+
 def context(history, cfg, ts) -> tuple:
     """ts 앞의 기록(시간 순)에서 (직전 10분의 흐름, 마지막으로 읽힌 프로그램이 게임인가)."""
     flow = game = None
@@ -98,7 +102,7 @@ def classify(app, title, presence, todos, cfg, started=None, links=None, file=No
         return Result(TASK, key, 3)
     if presence == READING and not app and after_game:  # 게임 직후 창이 안 읽히는 공부 모드
         return Result(REST, None, 9)
-    if started:
+    if started and not is_messenger(app, cfg):
         if any(has_excluded_word(t, cfg.rest_words) for t in (title, app)):
             return Result(REST, None, 4)
         return Result(TASK, started, 5)
