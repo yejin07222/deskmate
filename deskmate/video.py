@@ -191,8 +191,8 @@ class Video:
 
         self.math = add("이산구조 과제 3", 2, "이산구조")
         self.essay = add("영어 에세이", 5, "영어")
-        add("이산구조 과제 4", 9, "이산구조")
-        add("이산구조 퀴즈 준비", 12, "이산구조")
+        add("이산구조 과제 4", 4, "이산구조")
+        add("이산구조 퀴즈 준비", 6, "이산구조")
         for key, name, page, back in ((self.math, PDF, PAGES[0], 3), (self.essay, DOCX, PAGES[1], 2)):
             self._learn(key, name, page, now - timedelta(days=back))
 
