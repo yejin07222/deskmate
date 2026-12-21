@@ -135,7 +135,7 @@ def build(store, cfg, clock, opener, list_windows, resolve=None, playing=None) -
 
     @server.tool(title="할 일 시작", annotations=_WRITE)
     def start_todo(key: str) -> dict[str, Any]:
-        """할 일을 시작하고, 지난번에 쓴 파일·프로그램·페이지를 이 PC 에서 연다.
+        """할 일을 시작하고, 지난번에 쓴 파일, 프로그램, 페이지를 이 PC 에서 연다.
 
         key 는 list_todos 의 값. 사용자가 시작하라고 했을 때만 부른다.
         """

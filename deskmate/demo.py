@@ -202,8 +202,8 @@ class DemoApp(web.App):
             body = "".join(f"<li>{html.escape(str(i))}</li>" for i in items[-5:])
             return f"<h3>{title}</h3><ul>{body}</ul>"
 
-        return (f"<h2>데모 조작판</h2><p>데모 시각 {now:%m-%d %H:%M} · 장면 "
-                f"{SCENES[self.demo.probe.scene]} · 지금 분류 {html.escape(current)}</p>"
+        return (f"<h2>데모 조작판</h2><p>데모 시각 {now:%m-%d %H:%M}, 장면 "
+                f"{SCENES[self.demo.probe.scene]}, 지금 분류 {html.escape(current)}</p>"
                 f"{scenes}{runs}{''.join(jumps)}"
                 f"<h3>개입 정도 (반응에 따라)</h3><ul>{''.join(levels)}</ul>"
                 f"{listed('알림', self.demo.alerts)}"
