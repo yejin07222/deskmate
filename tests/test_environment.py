@@ -54,10 +54,11 @@ def test_file_seen_once_in_front_is_included(tmp_path, cfg, store, probe, clock)
 # 6단계 — LLM, 앞뒤로 정한 틱의 파일은 작업 환경에 넣지 않는다
 @pytest.mark.parametrize("how", ["llm", "neighbor"])
 def test_guessed_files_not_included(tmp_path, cfg, store, probe, clock, how):
-    from stage6 import FakeSDK, choice, make_judge
+    from stage6 import FakeSDK, choice, give_clue, make_judge
 
     desk = Desk(tmp_path / "desk")
     key = add_todo(store)
+    give_clue(store, clock, "other.docx - Word")
     sdk = FakeSDK(choice("T1")) if how == "llm" else None
     recorder = desk.recorder(cfg, store, probe, clock, judge=make_judge(store, cfg, clock, sdk))
     named = desk.window("winword.exe", "report.docx - Word")

@@ -4,9 +4,9 @@ from urllib.parse import urlencode
 import pytest
 
 from conftest import db_bytes
-from stage3 import Opener, front
+from stage3 import Opener, add_todo, front
 from stage5 import Alerts, config, rows
-from stage6 import APP, KEY, FakeSDK, choice, make_recorder
+from stage6 import APP, KEY, FakeSDK, choice, give_clue, make_recorder
 
 TITLE = "<b>가짜</b> someone@example.com"
 
@@ -39,6 +39,8 @@ def asked(cfg, store, probe, clock):
     """LLM 이 모르겠다고 한 뒤 되묻기를 보낸 상태."""
     from deskmate import coach
 
+    add_todo(store)
+    give_clue(store, clock, TITLE)
     sdk = FakeSDK(choice("unknown", "<i>모름</i>"))
     recorder = make_recorder(cfg, store, probe, clock, sdk)
     teller = coach.Coach(store, cfg, clock, notify=Alerts(), opener=Opener(),

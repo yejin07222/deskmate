@@ -52,6 +52,15 @@ VAGUE = "가짜 영상 모음"     # 규칙 8 ("휴식" 추측)
 LECTURE = "가짜 강의 자료"   # 규칙 7 ("공부" 추측)
 
 
+def give_clue(store, clock, *titles):
+    """그 창 제목에 할 일과 이어지는 단서를 준다 (PLAN.md ⑱): 같은 제목 탭의 주소에 과목 이름.
+    분류 규칙의 결과는 바꾸지 않는다 (제목과 프로그램은 그대로)."""
+    for title in titles:
+        store.see_web_tab("clue:none", "clue.exe", title, "front", clock.now(), 10)
+    for tab in store.web_tabs("clue:none"):
+        store.set_web_tab_url(tab["id"], "https://example.com/가짜과목A/week3")
+
+
 def now_run(work):
     work()
 

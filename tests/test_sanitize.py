@@ -3,7 +3,7 @@ import pytest
 
 from stage3 import add_todo, audio, show, win
 from stage5 import config
-from stage6 import APP, VAGUE, FakeSDK, make_recorder, results, watch
+from stage6 import APP, VAGUE, FakeSDK, give_clue, make_recorder, results, watch
 
 
 @pytest.mark.parametrize("text, secret, mark", [
@@ -45,8 +45,8 @@ def test_masked_in_request(data_dir, store, probe, clock):
     add_todo(store, "가짜 정리 https://site.example.com/x")
     sdk = FakeSDK()
     recorder = make_recorder(cfg, store, probe, clock, sdk)
-    title = (r"someone@example.com 010-0000-1234 12345678 C:\Users\fakeuser\a.txt "
-             "https://site.example.com/y")
+    title = (r"가짜과목A someone@example.com 010-0000-1234 12345678 C:\Users\fakeuser\a.txt "
+             "https://site.example.com/y")  # 맨 앞 과목 이름이 단서 (제목은 80자까지만 남는다)
     watch(recorder, probe, clock, title, 330)
 
     assert sdk.requests
@@ -73,6 +73,7 @@ def test_excluded_items_never_sent(data_dir, store, probe, clock):
     add_todo(store, "비밀일기 정리")
     add_todo(store, "가짜 평범한 일", course="비밀일기 수업")
     add_todo(store)
+    give_clue(store, clock, VAGUE)
     sdk = FakeSDK()
     recorder = make_recorder(cfg, store, probe, clock, sdk)
     probe.audio = (AudioSource("secretchat.exe", "가짜 통화"),)
@@ -113,6 +114,7 @@ def test_word_added_after_storing_applies(data_dir, store, probe, clock):
     ((number,),) = [(r["id"],) for r in store.suggestions() if r["kind"] == "classify"]
     assert coach.react(store, cfg, number, "other", clock.now(), (), Opener(), choice="study")
 
+    give_clue(store, clock, VAGUE)
     sdk = FakeSDK()
     later = make_recorder(config(data_dir, exclude_words=("비밀일기",)), store, probe, clock, sdk)
     watch(later, probe, clock, VAGUE, 330)

@@ -3,7 +3,7 @@ import pytest
 
 from stage3 import Opener, add_todo
 from stage5 import Alerts, config, rows
-from stage6 import APP, LECTURE, VAGUE, choice, FakeSDK, make_recorder, results
+from stage6 import APP, LECTURE, VAGUE, choice, FakeSDK, give_clue, make_recorder, results
 from stage3 import front
 
 
@@ -43,6 +43,7 @@ def make(store, probe, clock, data_dir):
         return Case(store, probe, clock, data_dir, **kwargs)
 
     build.store = store
+    build.clock = clock
     return build
 
 
@@ -70,6 +71,8 @@ def test_no_ask_when_title_no_longer_front(make):
 
 
 def test_no_ask_when_llm_knows(make):
+    add_todo(make.store)
+    give_clue(make.store, make.clock, VAGUE)
     case = make(sdk=FakeSDK(choice("rest")))
     case.watch(VAGUE, 600)
     assert case.asked() == []
@@ -204,6 +207,8 @@ def test_asks_when_confidence_low(make, store, clock, value):
 
 
 def test_my_answer_survives_model_change(make, store, probe, clock):
+    add_todo(store)
+    give_clue(store, clock, VAGUE)
     sdk = FakeSDK(choice("unknown"))
     case = make(sdk=sdk, llm_model="fake-a:1b")
     case.watch(VAGUE, 480)

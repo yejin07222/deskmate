@@ -4,8 +4,8 @@ import pytest
 from conftest import run_ticks
 from stage3 import add_todo, front, start
 from stage5 import config, rows
-from stage6 import (APP, LECTURE, VAGUE, FakeSDK, choice, make_recorder, results, schema_of,
-                    watch)
+from stage6 import (APP, LECTURE, VAGUE, FakeSDK, choice, give_clue, make_recorder, results,
+                    schema_of, watch)
 
 REPORT = "가짜 보고서 작성 - Word"   # 규칙 3
 EXPERIMENT = "가짜 실험 정리 - Word"
@@ -62,6 +62,7 @@ def test_short_title_no_call(cfg, store, probe, clock):
 
 @pytest.mark.parametrize("title", [VAGUE, LECTURE])
 def test_llm_result_applies_to_whole_stretch(cfg, store, probe, clock, title):
+    give_clue(store, clock, title)
     key = add_todo(store)
     sdk = FakeSDK(choice("T1"))
     rec = recorder(cfg, store, probe, clock, sdk)
@@ -76,6 +77,7 @@ def test_llm_result_applies_to_whole_stretch(cfg, store, probe, clock, title):
 
 @pytest.mark.parametrize("answer, category", [("study", "study"), ("rest", "rest")])
 def test_llm_category(cfg, store, probe, clock, answer, category):
+    give_clue(store, clock, VAGUE)
     add_todo(store)
     rec = recorder(cfg, store, probe, clock, FakeSDK(choice(answer)))
     watch(rec, probe, clock, VAGUE, 330)
@@ -84,6 +86,7 @@ def test_llm_category(cfg, store, probe, clock, answer, category):
 
 @pytest.mark.parametrize("answer", ["T1", "unknown"])
 def test_remembered_after_restart(cfg, store, probe, clock, answer):
+    give_clue(store, clock, VAGUE)
     add_todo(store)
     sdk = FakeSDK(choice(answer))
     watch(recorder(cfg, store, probe, clock, sdk), probe, clock, VAGUE, 330)
@@ -92,6 +95,7 @@ def test_remembered_after_restart(cfg, store, probe, clock, answer):
 
 
 def test_memory_of_finished_todo_unused(cfg, store, probe, clock):
+    give_clue(store, clock, VAGUE)
     from deskmate import todos
 
     add_todo(store)
@@ -123,6 +127,7 @@ def test_without_llm_keeps_rules(cfg, store, probe, clock, sdk):
 
 
 def test_unknown_todo_number_starts_cooldown(cfg, store, probe, clock):
+    give_clue(store, clock, VAGUE)
     add_todo(store)
     sdk = FakeSDK(choice("T9"))
     rec = recorder(cfg, store, probe, clock, sdk)
@@ -158,6 +163,7 @@ def test_neighbors_differ(cfg, store, probe, clock):
 
 def test_rules_result_saved_and_unchanged(cfg, store, probe, clock):
     """1번 준비: 모든 틱에 classify() 그대로의 값."""
+    give_clue(store, clock, VAGUE, LECTURE)
     from deskmate.classify import classify
     from deskmate.todos import list_todos
 
@@ -181,6 +187,7 @@ def test_rules_result_saved_and_unchanged(cfg, store, probe, clock):
 
 
 def test_confidence_asked_for(cfg, store, probe, clock):
+    give_clue(store, clock, VAGUE)
     add_todo(store)
     sdk = FakeSDK(choice("T1"))
     watch(recorder(cfg, store, probe, clock, sdk), probe, clock, VAGUE, 330)
@@ -193,6 +200,7 @@ def test_confidence_asked_for(cfg, store, probe, clock):
 
 @pytest.mark.parametrize("value", ["T1", "study"])
 def test_low_confidence_not_used(cfg, store, probe, clock, value):
+    give_clue(store, clock, VAGUE)
     add_todo(store)
     sdk = FakeSDK(choice(value, confidence="low"))
     watch(recorder(cfg, store, probe, clock, sdk), probe, clock, VAGUE, 330)
@@ -203,6 +211,7 @@ def test_low_confidence_not_used(cfg, store, probe, clock, value):
 
 
 def test_medium_confidence_used(cfg, store, probe, clock):
+    give_clue(store, clock, VAGUE)
     key = add_todo(store)
     sdk = FakeSDK(choice("T1", confidence="medium"))
     watch(recorder(cfg, store, probe, clock, sdk), probe, clock, VAGUE, 330)
@@ -212,6 +221,7 @@ def test_medium_confidence_used(cfg, store, probe, clock):
 @pytest.mark.parametrize("settings, model", [
     ({}, "gemma3:4b"), ({"llm_model": "fake-model:1b"}, "fake-model:1b")])
 def test_model_saved_with_answer(data_dir, store, probe, clock, settings, model):
+    give_clue(store, clock, VAGUE)
     add_todo(store)
     cfg = config(data_dir, **settings)
     watch(recorder(cfg, store, probe, clock, FakeSDK(choice("T1"))), probe, clock, VAGUE, 330)
@@ -221,6 +231,7 @@ def test_model_saved_with_answer(data_dir, store, probe, clock, settings, model)
 
 def test_model_change_judges_again(data_dir, store, probe, clock):
     """기억 키에 모델 이름이 들어간다. 되돌리면 예전 답을 다시 쓴다."""
+    give_clue(store, clock, VAGUE)
     add_todo(store)
     sdk = FakeSDK(choice("study"))
 
