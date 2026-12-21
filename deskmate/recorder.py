@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 
 from . import companion, control, history, idle_review, resume, routine, session
 from . import study_off
+from .heartbeat import SLEEP_SILENCE_SEC, Heartbeat
 from .models import ACTIVE, AWAY, EXCLUDED, KST, OWN, READING, AudioSource, Record
 from .presence import decide_presence
 from .store import from_text
@@ -35,6 +36,7 @@ class Recorder:
         self.clock = clock
         self.ask = ask
         self._last_ts = None  # 이번 실행에서 마지막으로 기록한 시각
+        self.heartbeat = None  # 실행 중에만 있다. 없으면 빈틈을 절전으로 본다
         self._asking = set()
         self._files = Resolver(cfg.search_folders, recent)
         self._logged = set()
@@ -58,7 +60,7 @@ class Recorder:
         sample = self.probe.sample()
         self._find_routines(sample.ts)
         hand_study = self._check_study(sample)
-        filled = self._fill_gap(sample.ts, hand_study)
+        filled = self._fill_gap(sample, hand_study)
 
         if self._is_excluded(sample):
             # 시각만 남긴다. 앱, 제목, 소리, 걸린 단어는 저장하지 않는다.
@@ -295,8 +297,10 @@ class Recorder:
         texts += [m.title for m in sample.media]
         return any(has_excluded_word(t, self.cfg.exclude_words) for t in texts)
 
-    def _fill_gap(self, now, hand_study):
-        """실행 중에 틱이 크게 벌어졌으면 절전으로 보고 빈칸을 채운다."""
+    def _fill_gap(self, sample, hand_study):
+        """실행 중에 틱이 크게 벌어졌으면 빈칸을 채운다. 절전이면 자리 비움으로,
+        기록기가 느려서 늦은 것이면 앞 상태를 잇거나 비워 둔다 (박동으로 구분)."""
+        now = sample.ts
         last = self._last_ts
         interval = self.cfg.interval_sec
         if last is None or (now - last).total_seconds() <= 3 * interval:
@@ -305,12 +309,27 @@ class Recorder:
         if any(e.kind in ("pause", "resume") and e.ts > last
                for e in self.store.events_between(last, now)):
             return []
+        lagged = (self.heartbeat is not None
+                  and self.heartbeat.longest_silence(last, now) < SLEEP_SILENCE_SEC)
+        before = None
+        if lagged:
+            found = self.store.records_between(last, last)
+            before = found[-1] if found else None
+            same = (before is not None and before.presence != EXCLUDED
+                    and before.app == sample.app
+                    and (before.title is None or before.title == sample.title)
+                    and before.presence == decide_presence(sample, self.cfg, hand_study)[0])
+            self._log("lag_gap", f"{(now - last).total_seconds():.0f}s "
+                                 f"{'이어서 채움' if same else '비워 둠'}")
+            if not same:
+                return []
         presence, reason = (READING, "hand_study") if hand_study else (AWAY, "sleep")
         limit = now - timedelta(seconds=interval / 2)
         rows = []
         ts = last + timedelta(seconds=interval)
         while ts < limit:
-            rows.append(Record(ts, "", None, presence, reason))
+            rows.append(Record(ts, before.app, before.title, before.presence, before.reason)
+                        if before else Record(ts, "", None, presence, reason))
             ts += timedelta(seconds=interval)
         self.store.insert_records(rows)
         return rows
@@ -343,10 +362,14 @@ class Recorder:
         """stop 이 켜지거나 중지 요청이 오면 0, 오류면 0이 아닌 코드."""
         interval = self.cfg.interval_sec
         last_warning = None
+        beat_stop = None
         try:
             control.clear_stop_request(self.store)
             self.store.add_event(self.clock.now(), "start")
             history.remove_leftovers()
+            self.heartbeat = Heartbeat(self.clock)
+            beat_stop = threading.Event()
+            threading.Thread(target=self.heartbeat.run, args=(beat_stop,), daemon=True).start()
             deadline = time.monotonic()
             while not stop.is_set() and not control.stop_requested(self.store):
                 began = time.monotonic()
@@ -365,3 +388,6 @@ class Recorder:
         except Exception as e:
             self._log("crash", e)
             return CRASH_EXIT_CODE
+        finally:
+            if beat_stop is not None:
+                beat_stop.set()
