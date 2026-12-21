@@ -929,10 +929,15 @@ class Store:
                           "ORDER BY id DESC LIMIT 1")
         return rows[0]["outcome"] if rows else None
 
+    def web_tab_links(self) -> list[tuple]:
+        """주소를 찾은 탭의 (제목, 주소). 같은 쌍은 한 번."""
+        return [(r["title"], r["url"]) for r in self._rows(
+            "SELECT DISTINCT title, url FROM web_tabs WHERE url IS NOT NULL AND title IS NOT NULL")]
+
     def judged_all(self) -> list[dict]:
         return self._rows(
             "SELECT r.ts, r.app, r.title, r.presence, r.reason, a.category, a.todo_key, a.file, "
-            "j.rules_category, j.rules_todo_key, j.rules_rule, j.vague "
+            "j.rules_category, j.rules_todo_key, j.rules_rule, j.vague, j.source "
             "FROM judgments j JOIN records r ON r.ts = j.ts JOIN activity a ON a.ts = j.ts "
             "ORDER BY j.ts")
 

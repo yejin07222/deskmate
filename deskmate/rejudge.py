@@ -4,6 +4,7 @@
 """
 from datetime import timedelta
 
+from . import clue, labels
 from .classify import FLOW, STUDY, TASK, classify, context
 from .models import AWAY
 from .store import from_text
@@ -32,6 +33,10 @@ def predict(store, cfg, row) -> dict:
     got = {"rules": pair(row["rules_category"], row["rules_todo_key"]),
            "final": pair(row["category"], row["todo_key"])}
     ts = from_text(row["ts"])
+    # LLM 이 정했지만 단서가 없던 화면은 이제 LLM 에 맡기지 않으므로 규칙 결과로 센다.
+    if row["source"] == "llm" and not clue.has_clue(
+            store, row["title"], row["file"], labels.todos_at(store, ts)):
+        got["final"] = got["rules"]
     if (row["reason"] in QUIET_REASONS
             and _quiet(store, cfg, ts, row["reason"]) >= cfg.idle_away_sec):
         return {"rules": (AWAY, None), "final": (AWAY, None)}

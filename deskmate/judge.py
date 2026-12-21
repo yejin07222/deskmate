@@ -6,7 +6,7 @@ import threading
 from dataclasses import replace
 from datetime import timedelta
 
-from . import control
+from . import clue, control
 from .classify import REST, STUDY, TASK, classify
 from .models import ACTIVE
 from .privacy import has_excluded_word
@@ -58,7 +58,7 @@ class Judge:
                 [(r.ts, a.category, a.todo_key, a.rule, v) for r, a, v in rows])
             for record, activity, vague in rows:
                 if vague:
-                    self._see_vague(record, todos)
+                    self._see_vague(record, todos, activity.file)
                 else:
                     self._current = None
                     if activity.category == TASK:
@@ -78,12 +78,16 @@ class Judge:
             has_excluded_word(text, self.cfg.rest_words)
             for text in (record.title, record.app))
 
-    def _see_vague(self, record, todos):
+    def _see_vague(self, record, todos, file=None):
         key, ts = title_key(record.app, record.title), to_text(record.ts)
+        # 단서가 없으면 LLM 에게 할 일을 고르게 하지 않고, 기억도 쓰지 않는다.
+        found = clue.has_clue(self.store, record.title, file, todos)
         gap = timedelta(seconds=3 * self.cfg.interval_sec)
         current = self._current
         if current is None or current["key"] != key or record.ts - current["last"] > gap:
-            current = self._current = {"key": key, "since": record.ts, "count": 0}
+            current = self._current = {"key": key, "since": record.ts, "count": 0,
+                                       "clue": False}
+        current["clue"] = current["clue"] or found
         current["count"] += 1
         current["last"] = record.ts
         current["near"] = self._before(current["since"])
@@ -92,12 +96,13 @@ class Judge:
         if answer is not None:
             self._settle(answer, [ts], todos, "answer")
             return
-        cached = self._cached(key, todos)
+        cached = self._cached(key, todos) if found else None
         if cached is not None:
             earlier = self._pending.pop(key, {"times": []})["times"]
             self._settle(cached, earlier + [ts], todos, "llm")
             return
         pending = self._pending.setdefault(key, {"times": []})
+        pending["clue"] = pending.get("clue", False) or found
         pending["times"].append(ts)
         pending["last"] = record.ts
         pending["near"] = current["near"]
@@ -160,7 +165,8 @@ class Judge:
             if now - pending["last"] > FORGET:
                 del self._pending[key]
                 continue
-            if (self.llm is None or key in self._asking_llm or not self.llm.ready()
+            if (self.llm is None or not pending.get("clue") or key in self._asking_llm
+                    or not self.llm.ready()
                     or len(pending["times"]) * self.cfg.interval_sec < CALL_AFTER_SEC
                     or self._neighbor_possible(pending["near"], running, key, now)):
                 continue
@@ -261,12 +267,13 @@ class Judge:
                     or blocked(self.cfg, *key)
                     or self._neighbor_possible(current["near"], key, key, now)):
                 return None
-            cached = self._cached(key, open_todos(self.store, now))
+            cached = self._cached(key, open_todos(self.store, now)) if current["clue"] else None
             if cached is not None:
                 if cached["category"] != UNKNOWN:
                     return None
-            elif self.llm is not None and self.llm.ready() and key not in self._failed:
-                return None  # LLM 의 답을 먼저 기다린다
+            elif (current["clue"] and self.llm is not None and self.llm.ready()
+                  and key not in self._failed):
+                return None  # LLM 의 답을 먼저 기다린다 (단서 없는 화면은 부르지 않으니 기다리지 않는다)
             return {"app": key[0], "title": key[1], "since": current["since"]}
 
     def forget(self, key):
