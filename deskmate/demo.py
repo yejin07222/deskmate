@@ -28,10 +28,10 @@ SCENES = {"task": "과제", "video": "영상", "lecture": "강의", "away": "자
           "idle": "바탕 화면"}
 _TENDENCY = {decide.LESS: "덜", decide.BASE: "기본", decide.MORE: "더"}
 _KINDS = {"next": "할 일 제안", "rest": "긴 휴식", "risk": "마감 위험", "resume": "이어하기"}
-REPORT = "가짜 실험 보고서"
-COURSES = ((1, "가짜물리"), (2, "가짜글쓰기"))
+REPORT = "실험 보고서"
+COURSES = ((1, "물리"), (2, "글쓰기"))
 # (번호, 과목, 이름, 오늘부터 마감까지 일수)
-ASSIGNMENTS = ((101, 1, REPORT, 9), (102, 2, "가짜 독후감 초안", 12), (103, 1, "가짜 문제풀이 묶음", 16))
+ASSIGNMENTS = ((101, 1, REPORT, 9), (102, 2, "독후감 초안", 12), (103, 1, "문제풀이 묶음", 16))
 # (시, 길이 분, 장면, 평일만)
 # 정답 표본 200개를 뽑을 수 있을 만큼 길게 둔다.
 DAY = ((9, 25, "vocab", False), (13, 25, "news", True), (16, 22, "diary", False),
@@ -56,7 +56,7 @@ class _Desk:
         apps, files = folder / "apps", folder / "files"
         for place, names in ((apps, ("winword.exe", "spotify.exe", "whale.exe", "vocab.exe",
                                      "diary.exe", "acrord32.exe")),
-                             (files, (f"{REPORT}.docx", "가짜 강의 3주차.pdf"))):
+                             (files, (f"{REPORT}.docx", "강의 3주차.pdf"))):
             place.mkdir(parents=True, exist_ok=True)
             for name in names:
                 (place / name).write_bytes(b"")
@@ -67,14 +67,14 @@ class _Desk:
 
         report = window("winword.exe", f"{REPORT}.docx - Word")
         music = window("spotify.exe", "Spotify")
-        sound = (AudioSource("spotify.exe", "가짜 노래"),)
+        sound = (AudioSource("spotify.exe", "노래"),)
         self.scenes = {
             "task": (report, (music,), sound),
-            "lecture": (window("acrord32.exe", "가짜 강의 3주차.pdf - Reader"), (), ()),
-            "video": (window("whale.exe", "가짜 예능 모음 - 가짜TV - Whale"), (), ()),
-            "news": (window("whale.exe", "오늘의 소식 - 가짜뉴스 - Whale"), (), ()),
-            "vocab": (window("vocab.exe", "가짜 단어장"), (), ()),
-            "diary": (window("diary.exe", "가짜 일기장"), (), ()),
+            "lecture": (window("acrord32.exe", "강의 3주차.pdf - Reader"), (), ()),
+            "video": (window("whale.exe", "예능 모음 - TV - Whale"), (), ()),
+            "news": (window("whale.exe", "오늘의 소식 - 뉴스 - Whale"), (), ()),
+            "vocab": (window("vocab.exe", "단어장"), (), ()),
+            "diary": (window("diary.exe", "일기장"), (), ()),
             "idle": (window("explorer.exe", ""), (), ()),
             "away": (window("explorer.exe", ""), (), ()),
         }

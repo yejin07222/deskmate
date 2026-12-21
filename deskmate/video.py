@@ -242,7 +242,7 @@ class Video:
     def _scene_resume(self, now):
         rest = now - timedelta(minutes=10)
         self._learn(self.essay, DOCX, PAGES[1], rest - timedelta(minutes=15), 15)
-        self._seed(rest, 10, "rest", None, "msedge.exe", "가짜 영상")
+        self._seed(rest, 10, "rest", None, "msedge.exe", "영상")
         self._coach().offer_resume(self.essay, rest, now)
 
     def _scene_routine(self, now):
