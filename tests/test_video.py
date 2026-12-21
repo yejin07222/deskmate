@@ -185,3 +185,10 @@ def test_turn_off(case):
     request_stop(case.video.folder)
     assert case.video.stopping()
     assert "데모 끄기" in case.get("/video/panel")
+
+
+def test_all_todos_shown(case):
+    """1: 접힌 "길게 하는 일" 칸에 들어가면 영상에서 안 보인다."""
+    page = case.get()
+    assert all(name in page for name in ("이산구조 과제 3", "영어 에세이", "이산구조 과제 4",
+                                         "이산구조 퀴즈 준비"))
