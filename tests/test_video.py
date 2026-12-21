@@ -1,4 +1,4 @@
-"""영상용 데모 (PLAN.md ⑰). 가짜 시계·실행기·알림만 쓴다. 서버와 창은 띄우지 않는다.
+"""영상용 데모 (PLAN.md ⑰). 가짜 시계, 실행기, 알림만 쓴다. 서버와 창은 띄우지 않는다.
 
 약속:
 - video.Video(folder, clock, open_target, notify): .store .cfg .app .files(데모 파일 폴더)

@@ -1,4 +1,4 @@
-"""소리 내는 프로그램 조회. 거르기·제목 붙이기는 순수 함수, AudioProbe 만 윈도우 전용."""
+"""소리 내는 프로그램 조회. 거르기와 제목 붙이기는 순수 함수, AudioProbe 만 윈도우 전용."""
 from dataclasses import dataclass
 
 from .models import AudioSource

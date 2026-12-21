@@ -1,7 +1,7 @@
 """분류 규칙 고치기와 시험용 표본 (PLAN.md ⑫). 가짜 데이터만.
 
 약속:
-- classify(..., flow=None|"study"|"rest", after_game=False): 규칙 9 게임, 10 문서·코딩, 11 브라우저 흐름
+- classify(..., flow=None|"study"|"rest", after_game=False): 규칙 9 게임, 10 문서와 코딩, 11 브라우저 흐름
 - classify.context(history, cfg, ts) -> (flow, after_game)
 - labels.draw_test(store, cfg, since, until, seed) -> 개수, store.tune_labels()
 - rejudge.predict(store, cfg, row) -> {"rules": (분류, 할 일), "final": (분류, 할 일)}
@@ -230,7 +230,7 @@ def test_report(store, cfg, clock):
 
 
 def test_program_study_can_still_be_narrowed(store, cfg, clock):
-    """1: 문서·코딩의 "공부"는 AI 와 앞뒤 흐름이 할 일로 좁힐 수 있고, 게임의 휴식은 아니다."""
+    """1: 문서와 코딩의 "공부"는 AI 와 앞뒤 흐름이 할 일로 좁힐 수 있고, 게임의 휴식은 아니다."""
     from deskmate.judge import Judge
     from deskmate.models import Activity, Record
 

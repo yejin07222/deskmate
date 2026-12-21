@@ -20,7 +20,7 @@ def _starts(store, key) -> list[dict]:
 
 
 def update(store, key, now):
-    """최근에 연 3번 중 2번을 1분 안에 닫은 파일·프로그램을 뺀다."""
+    """최근에 연 3번 중 2번을 1분 안에 닫은 파일과 프로그램을 뺀다."""
     with store.locked():
         restored = {(r["kind"], r["item"]): from_text(r["restored_ts"])
                     for r in store.env_removed(key) if r["restored_ts"]}

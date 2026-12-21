@@ -48,7 +48,7 @@ def test_asks_once_and_applies_answer(cfg, store, probe, clock, answer, presence
     run_ticks(recorder, clock, 1)
     assert wait_until(applied), "구간 전체가 답대로 바뀌지 않음"
 
-    # 구간의 시작·끝이 전달된다 (경계 틱 하나 정도의 차이는 허용)
+    # 구간의 시작과 끝이 전달된다 (경계 틱 하나 정도의 차이는 허용)
     span, idle = ask.spans[0], _idle_rows(all_records(store))
     assert abs((span.start - idle[0].ts).total_seconds()) <= 5
     assert abs((span.end - idle[-1].ts).total_seconds()) <= 5

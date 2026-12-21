@@ -54,7 +54,7 @@ def make_config(data_dir, **overrides):
     from deskmate.config import load_config
 
     config = load_config(None)
-    # 테스트가 실제 문서·다운로드·바탕 화면을 뒤지지 않게 비운다.
+    # 테스트가 실제 문서, 다운로드, 바탕 화면을 뒤지지 않게 비운다.
     if hasattr(config, "search_folders"):
         overrides.setdefault("search_folders", ())
     # 실제 방문 기록을 읽지 않게 비운다.

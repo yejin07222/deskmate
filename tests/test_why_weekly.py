@@ -26,8 +26,8 @@ def test_why_suggestion(app, store, clock):
     number = store.add_suggestion(ts=to_text(clock.now()), kind="rest", situation="x", target=None,
                                   action="notify", level="quiet", message="가짜 제안",
                                   delivery="sent")
-    store.add_decision(clock.now(), "{}", "notify", "마감 4일 · 지난 3일 이 시간에 함", number)
-    assert why("마감 4일 · 지난 3일 이 시간에 함") in page(app)
+    store.add_decision(clock.now(), "{}", "notify", "마감 4일, 지난 3일 이 시간에 함", number)
+    assert why("마감 4일, 지난 3일 이 시간에 함") in page(app)
 
 
 def test_why_auto_open(app, store, data_dir, clock, game):

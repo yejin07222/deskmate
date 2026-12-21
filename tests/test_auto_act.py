@@ -1,4 +1,4 @@
-"""틀려도 손해 없는 일은 바로 하기 (PLAN.md ⑪-1). 가짜 데이터만. 실제 실행·알림은 없다.
+"""틀려도 손해 없는 일은 바로 하기 (PLAN.md ⑪-1). 가짜 데이터만. 실제 실행과 알림은 없다.
 
 약속:
 - autos.line(store, now) -> str, autos.cancel(store, now, interval_sec) -> bool
@@ -163,7 +163,7 @@ def test_cancel_routine(store, data_dir, clock, tmp_path):
     assert cancel(store, clock) is True
     assert [s["reaction"] for s in store.suggestions()] == ["cancelled"]
     clock.advance(20 * 60)
-    made.tick()  # 15분 뒤에도 무시·수락으로 바뀌지 않는다
+    made.tick()  # 15분 뒤에도 무시와 수락으로 바뀌지 않는다
     assert [s["reaction"] for s in store.suggestions() if s["target"] == "routine:1"] == [
         "cancelled"]
     got = outcomes(store)

@@ -31,7 +31,7 @@ _COLORS = {".": (0, 0, 0, 0), "#": (58, 53, 50, 255), "o": (252, 253, 252, 255),
 
 
 def square(data: bytes) -> Image.Image:
-    """가운데를 정사각형으로 자른 그림. png·jpg 가 아니거나 너무 크면 ValueError."""
+    """가운데를 정사각형으로 자른 그림. png, jpg 가 아니거나 너무 크면 ValueError."""
     if len(data) > MAX_FILE:
         raise ValueError("too big")
     try:
@@ -83,7 +83,7 @@ def app_path(folder, state):
 
 
 def save_app(folder, data):
-    """상태마다 16·32px .ico. 오른쪽 아래 점이 상태를 보인다."""
+    """상태마다 16, 32px .ico. 오른쪽 아래 점이 상태를 보인다."""
     photo = square(data)
     folder.mkdir(parents=True, exist_ok=True)
     for state, color in DOTS.items():

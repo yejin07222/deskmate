@@ -32,7 +32,7 @@ def _period_for(now) -> tuple:
 
 
 def _eligible(store, cfg, since=None, until=None) -> list[dict]:
-    """since·until 이 없으면(예전 방식 표본) 기간을 가리지 않는다."""
+    """since, until 이 없으면(예전 방식 표본) 기간을 가리지 않는다."""
     kept = {i["ts"] for i in store.tune_labels()}
     low = to_text(since) if since else ""
     high = to_text(until) if until else "~"
@@ -136,7 +136,7 @@ def answered(store, back) -> dict | None:
 
 
 def summary(store) -> dict:
-    """보고서용: 기간, 뽑는 방법, 칸별 뽑힘·정답·모름 수."""
+    """보고서용: 기간, 뽑는 방법, 칸별 뽑힘, 정답, 모름 수."""
     cells = {}
     for item in store.labels():
         cell = cells.setdefault(item["stratum"], {"sampled": 0, "labeled": 0, "skipped": 0})
@@ -186,7 +186,7 @@ def answer(store, cfg, ts, choice, now) -> bool:
 
 
 def _replace(store, cfg, cell):
-    """같은 기간·같은 칸에서 하나 더. 칸이 비면 다른 칸에서, 모두 비면 그대로."""
+    """같은 기간과 같은 칸에서 하나 더. 칸이 비면 다른 칸에서, 모두 비면 그대로."""
     taken = store.labels()
     used = {i["ts"] for i in taken}
     rows = _eligible(store, cfg, *(period(store) or ()))

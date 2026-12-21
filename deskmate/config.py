@@ -27,7 +27,7 @@ class Config:
     interval_sec: int = 5
     idle_threshold_sec: int = 180
     long_idle_sec: int = 3600
-    idle_away_sec: int = 900  # 입력이 이만큼 없으면 공부 모드·문서여도 자리 비움
+    idle_away_sec: int = 900  # 입력이 이만큼 없으면 공부 모드와 문서여도 자리 비움
     # 할 일 이름이나 연결 파일로 정해지지 않을 때 먼저 보는 프로그램 종류
     game_programs: tuple[str, ...] = (
         "League of Legends.exe", "LeagueClient.exe", "LeagueClientUx.exe")
@@ -52,7 +52,7 @@ class Config:
         "넷플릭스", "netflix", "LeagueClient.exe", "League of Legends.exe")
     search_folders: tuple[str, ...] = field(default_factory=lambda: tuple(
         str(Path.home() / name) for name in ("Documents", "Downloads", "Desktop")))
-    # 크롬·웨일의 "User Data" 폴더. [] 이면 방문 기록을 읽지 않는다.
+    # 크롬과 웨일의 "User Data" 폴더. [] 이면 방문 기록을 읽지 않는다.
     browser_history_dirs: tuple[str, ...] = field(default_factory=_browser_dirs)
     work_hours: tuple[str, ...] = ("19:00-23:00",)  # 평소 작업 시간대
     class_times: tuple[str, ...] = ()  # "월 09:00-10:30"
@@ -65,7 +65,7 @@ class Config:
     ollama_keep_alive: str = "30s"  # 답한 뒤 모델을 메모리에 두는 시간. "0" 은 바로 내림
     llm_daily_limit: int = 100
     ask_daily_limit: int = 5
-    mcp_write_tools: bool = True  # MCP 의 할 일 추가·시작
+    mcp_write_tools: bool = True  # MCP 의 할 일 추가와 시작
 
 
 WEEKDAYS = "월화수목금토일"

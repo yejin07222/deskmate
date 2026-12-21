@@ -74,7 +74,7 @@ def _routine_of(store, target):
 
 
 def open_suggestions(store, now) -> list[dict]:
-    """아직 답할 수 있는 제안, 최근 것부터. 그사이 제출·완료한 과제는 뺀다."""
+    """아직 답할 수 있는 제안, 최근 것부터. 그사이 제출과 완료한 과제는 뺀다."""
     usable = {t.key for t in list_todos(store, include_done=True)
               if not t.done and not t.submitted}
     usable -= {f"lms:{a['id']}" for a in store.visible_assignments() if a["excused"]}
@@ -287,7 +287,7 @@ class Coach:
         return True
 
     def _auto_open(self, now):
-        """"자동으로 켜기" 반복 일. 보통·빡빡하게는 확인한 반복 일 모두. 해당 요일에 한 번만 판단하고 이유를 남긴다."""
+        """"자동으로 켜기" 반복 일. 보통과 빡빡하게는 확인한 반복 일 모두. 해당 요일에 한 번만 판단하고 이유를 남긴다."""
         chosen, acting = self.store.routine_auto(), session.acting(self.store)
         for row in routines_for(self.store, self.cfg):
             number, today = row["id"], str(now.date())

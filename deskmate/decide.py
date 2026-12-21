@@ -133,7 +133,7 @@ def _delivered(ctx, kind):
 
 
 def tendency(ctx, kind, target) -> str:
-    """최근 반응 5개의 수락 비율로 덜·기본·더."""
+    """최근 반응 5개의 수락 비율로 덜, 기본, 더."""
     here = situation(kind, ctx.now, target)
     answered = [p for p in _delivered(ctx, kind) if p.reaction not in ("later", "cancelled")]
     recent = [p for p in answered if p.situation == here][-5:]

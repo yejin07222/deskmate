@@ -154,7 +154,7 @@ _TIME = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
 
 
 def reflow(cfg, now, items) -> list[dict]:
-    """순서대로 수업·반복 일·직접 정한 줄을 피해 가장 이른 빈 곳에 놓는다. 시각 순으로 돌려준다."""
+    """순서대로 수업과 반복 일과 직접 정한 줄을 피해 가장 이른 빈 곳에 놓는다. 시각 순으로 돌려준다."""
     todos = [i for i in items if i["kind"] == "todo"]
     others = [i for i in items if i["kind"] != "todo"]
     pinned = [i for i in todos if i.get("pinned") and i["start"] is not None]
@@ -178,7 +178,7 @@ def reflow(cfg, now, items) -> list[dict]:
 
 
 def change(store, cfg, now, todos, op, form) -> int:
-    """고치는 중인 계획을 바꾼다. 200, 또는 400·404·409."""
+    """고치는 중인 계획을 바꾼다. 200, 또는 400, 404, 409."""
     saved = store.day_plan(str(now.date()))
     if not saved or saved["state"] != "editing":
         return 409

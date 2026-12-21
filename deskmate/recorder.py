@@ -102,7 +102,7 @@ class Recorder:
         return record
 
     def _tick_own(self, sample, hand_study, filled) -> Record:
-        """DeskMate 화면이 맨 앞: 프로그램·제목·소리는 남기지 않고 흐름은 잇는다.
+        """DeskMate 화면이 맨 앞: 프로그램, 제목, 소리는 남기지 않고 흐름은 잇는다.
 
         입력이 없으면 보통의 자리 비움이다. 열린 창 추적은 계속한다 ("시작"은 늘 여기서 누른다).
         """
@@ -193,7 +193,7 @@ class Recorder:
         return activities
 
     def _track(self, sample):
-        """열린 창과 파일 경로를 남긴다. 일시정지·제외 틱에는 부르지 않는다."""
+        """열린 창과 파일 경로를 남긴다. 일시정지와 제외 틱에는 부르지 않는다."""
         windows = visible_windows(sample.windows, self.cfg, self._files.entries)
         self.store.track_windows(windows, sample.ts, 3 * self.cfg.interval_sec)
         for _, name in windows:
@@ -253,7 +253,7 @@ class Recorder:
             return
         if any(r["todo_key"] == key and from_text(r["ts"]) >= break_start
                for r in self.store.launches()):
-            return  # 쉬기 시작한 뒤 이미 "시작"·"이어하기"를 눌렀다
+            return  # 쉬기 시작한 뒤 이미 "시작", "이어하기"를 눌렀다
         if not resume.targets(self.store, self.cfg, key, break_start, sample.windows):
             return
         if in_window:
@@ -301,7 +301,7 @@ class Recorder:
         interval = self.cfg.interval_sec
         if last is None or (now - last).total_seconds() <= 3 * interval:
             return []
-        # 틱 사이에 일시정지·재개가 있었으면 채우지 않는다.
+        # 틱 사이에 일시정지와 재개가 있었으면 채우지 않는다.
         if any(e.kind in ("pause", "resume") and e.ts > last
                for e in self.store.events_between(last, now)):
             return []

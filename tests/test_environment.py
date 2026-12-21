@@ -51,7 +51,7 @@ def test_file_seen_once_in_front_is_included(tmp_path, cfg, store, probe, clock)
     assert _items(store, key) == {("file", "report.docx"), ("file", "notes.pdf")}
 
 
-# 6단계 — LLM·앞뒤로 정한 틱의 파일은 작업 환경에 넣지 않는다
+# 6단계 — LLM, 앞뒤로 정한 틱의 파일은 작업 환경에 넣지 않는다
 @pytest.mark.parametrize("how", ["llm", "neighbor"])
 def test_guessed_files_not_included(tmp_path, cfg, store, probe, clock, how):
     from stage6 import FakeSDK, choice, make_judge

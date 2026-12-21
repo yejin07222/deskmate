@@ -75,7 +75,7 @@ def test_only_get_without_body():
 
 
 def test_client_has_no_write_surface():
-    """11: 공개 함수는 읽기 셋뿐이고 메서드·본문을 고르는 인자가 없다."""
+    """11: 공개 함수는 읽기 셋뿐이고 메서드와 본문을 고르는 인자가 없다."""
     from deskmate.canvas import CanvasClient
 
     public = {n for n, v in inspect.getmembers(CanvasClient, callable) if not n.startswith("_")}
@@ -102,7 +102,7 @@ def test_non_https_refused_before_request(base):
                                     "http://canvas.example.com/api/v1/courses?page=2"])
 @pytest.mark.parametrize("how", ["next", "redirect"])
 def test_token_not_sent_elsewhere(how, target):
-    """10-E: 다른 호스트나 http 로 가는 next 링크·리다이렉트."""
+    """10-E: 다른 호스트나 http 로 가는 next 링크와 리다이렉트."""
     from deskmate.canvas import CanvasError
 
     seen = []

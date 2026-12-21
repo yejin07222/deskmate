@@ -52,7 +52,7 @@ def build(store, key, until=None, interval_sec=5) -> Environment:
     lms = store.assignment_url(key)
     web, sound = _web_tabs(store, key, until or _NO_LIMIT, interval_sec, lms)
     asked = store.similar_ask(key)
-    if asked and asked["answer"] == 1:  # 물려받은 것: 파일·프로그램은 합치고 웹은 아직 없을 때만
+    if asked and asked["answer"] == 1:  # 물려받은 것: 파일과 프로그램은 합치고 웹은 아직 없을 때만
         old = json.loads(asked["items"])
 
         def merged(own, kind):

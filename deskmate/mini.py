@@ -52,7 +52,7 @@ def _pending(store, now) -> list[dict]:
 
 
 def badge(store, now) -> int:
-    """답을 기다리는 제안·질문 수."""
+    """답을 기다리는 제안과 질문 수."""
     return len(_pending(store, now))
 
 

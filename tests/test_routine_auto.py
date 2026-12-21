@@ -1,4 +1,4 @@
-"""반복 일 자동으로 켜기 (PLAN.md, 요구사항 47·48). 실제 실행은 없다.
+"""반복 일 자동으로 켜기 (PLAN.md, 요구사항 47, 48). 실제 실행은 없다.
 
 약속: store.routine_auto() -> {id}, POST /routine/mode (id, mode=ask|auto).
 """

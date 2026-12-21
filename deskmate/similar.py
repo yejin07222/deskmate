@@ -10,7 +10,7 @@ _NUMBER = re.compile(r"[\d\s]+$")
 
 
 def stem(title: str) -> str:
-    """"-"·"_" 앞부분, 없으면 끝 숫자를 뗀 이름. 너무 짧으면 빈 문자열."""
+    """"-", "_" 앞부분, 없으면 끝 숫자를 뗀 이름. 너무 짧으면 빈 문자열."""
     parts = _JOIN.split(title, maxsplit=1)
     text = parts[0] if len(parts) > 1 else _NUMBER.sub("", title)
     text = text.strip().casefold()

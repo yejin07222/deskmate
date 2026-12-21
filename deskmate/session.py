@@ -1,4 +1,4 @@
-""""시작"한 일의 유지·종료와 파일 연결. 상태는 state 테이블에 두어 재시작에도 남는다."""
+""""시작"한 일의 유지와 종료와 파일 연결. 상태는 state 테이블에 두어 재시작에도 남는다."""
 import json
 from datetime import timedelta
 
@@ -9,7 +9,7 @@ from .store import from_text, observed, to_text
 from .todos import TEMP, list_todos
 from .windows import file_name
 
-BREAK_LIMIT_SEC = 600  # 휴식·자리 비움·꺼짐이 이보다 길면 끝
+BREAK_LIMIT_SEC = 600  # 휴식과 자리 비움과 꺼짐이 이보다 길면 끝
 AUTO_AFTER_SEC = 300  # 확실한 규칙으로 한 할 일이 이보다 길게 이어지면 자동 시작
 AUTO_SKIP_SEC = 60  # 이어지는 구간에 이만큼까지는 다른 화면이 끼어도 된다
 BLOCK = timedelta(minutes=30)  # "끝내기" 뒤 자동 시작하지 않는 시간

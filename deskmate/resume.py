@@ -5,7 +5,7 @@ from .models import ACTIVE, AWAY, OWN
 
 MIN_WORK_SEC = 300
 MIN_BREAK_SEC = 300
-RESET_GAP_SEC = 600  # 일시정지·꺼짐이 이보다 길면 처음부터 센다
+RESET_GAP_SEC = 600  # 일시정지와 꺼짐이 이보다 길면 처음부터 센다
 
 
 class Tracker:
@@ -88,7 +88,7 @@ class Tracker:
 
 
 def targets(store, cfg, key, until, open_windows) -> set:
-    """until 이전 마지막 작업 때 열려 있었고 지금 닫힌 파일·작업 동반 프로그램 중 열 수 있는 것."""
+    """until 이전 마지막 작업 때 열려 있었고 지금 닫힌 파일과 작업 동반 프로그램 중 열 수 있는 것."""
     previous = set(environment.last_session(store, key, until))
     opened = launcher.open_items(cfg, open_windows)
     env = environment.build(store, key, until, cfg.interval_sec)

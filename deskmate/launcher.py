@@ -35,7 +35,7 @@ def _safe_url(url, lms_url) -> bool:
 
 
 def _safe_web_url(url, words) -> bool:
-    """호스트가 있는 http/https 이고 공백·따옴표·제어 문자·제외 단어가 없는 것만."""
+    """호스트가 있는 http/https 이고 공백, 따옴표, 제어 문자와 제외 단어가 없는 것만."""
     if any(c.isspace() or c in "\"'" or not c.isprintable() for c in url):
         return False
     try:
@@ -100,7 +100,7 @@ def is_open(item, opened) -> bool:
 
 
 def open_one(store, cfg, kind, value, windows, opener) -> bool:
-    """파일·프로그램·사이트 하나. 사이트는 브라우저만 켠다. 열지 못하면 False."""
+    """파일, 프로그램, 사이트 하나. 사이트는 브라우저만 켠다. 열지 못하면 False."""
     if has_excluded_word(value, cfg.exclude_words):
         return False
     if kind == "file":

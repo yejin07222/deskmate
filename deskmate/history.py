@@ -79,7 +79,7 @@ def _chrome_time(when: datetime) -> int:
 
 @contextlib.contextmanager
 def _copies(user_data_dirs):
-    """각 프로필의 History 복사본에 연결한다. 끝나면 성공·실패와 상관없이 지운다."""
+    """각 프로필의 History 복사본에 연결한다. 끝나면 성공과 실패와 상관없이 지운다."""
     folder = tempfile.mkdtemp(prefix=TEMP_PREFIX)
     connections = []
     try:

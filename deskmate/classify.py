@@ -19,7 +19,7 @@ FLOW = timedelta(minutes=10)  # 브라우저가 따르는 직전 흐름
 
 
 def program_kind(app, cfg) -> str | None:
-    """게임은 휴식, 문서·코딩은 공부, 그 밖은 None."""
+    """게임은 휴식, 문서와 코딩은 공부, 그 밖은 None."""
     name = (app or "").lower()
     if name in {p.lower() for p in cfg.game_programs}:
         return REST
@@ -53,7 +53,7 @@ class Result:
 
 
 def normalize(text: str | None) -> str:
-    """대소문자·공백·기호를 무시한다."""
+    """대소문자, 공백, 기호를 무시한다."""
     return "".join(c for c in (text or "").casefold() if c.isalnum())
 
 

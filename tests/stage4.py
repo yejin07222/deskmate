@@ -9,7 +9,7 @@
 - Sample.media: MediaSession 목록, Sample.media_error: 읽기 실패의 예외 종류 이름 (없으면 "")
 - media.browser_of(앱 ID) -> "chrome.exe" | "whale.exe" | None
 - media.MediaReader(read=() -> [(앱 ID, 재생 제목)], timeout_sec=, on_error=(예외)).sessions()
-- opener(대상, 브라우저 실행 파일 경로 | None). 파일·프로그램·LMS 주소는 지금처럼 opener(대상)
+- opener(대상, 브라우저 실행 파일 경로 | None). 파일, 프로그램, LMS 주소는 지금처럼 opener(대상)
 - web.App(..., resolve=() -> None): /start, /resume 에서 열기 전에 부른다
 - 웹 항목은 ("web", 지운 주소)
 """

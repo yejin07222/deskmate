@@ -34,7 +34,7 @@ _TYPES = {"string": str, "boolean": bool}
 
 
 def valid(answer, schema) -> bool:
-    """이 코드가 쓰는 모양(객체, 문자열·참거짓, enum)만 검사한다."""
+    """이 코드가 쓰는 모양(객체, 문자열과 참거짓, enum)만 검사한다."""
     if not isinstance(answer, dict):
         return False
     properties = schema.get("properties", {})

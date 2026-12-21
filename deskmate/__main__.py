@@ -166,7 +166,7 @@ def _hotkeys(cfg, store, clock, open_page) -> dict:
 
 
 def _open_page(cfg, log):
-    """앱 창으로 화면을 연다. 단축키·트레이 스레드에서 부른다."""
+    """앱 창으로 화면을 연다. 단축키와 트레이 스레드에서 부른다."""
     try:
         import comtypes
 
@@ -469,7 +469,7 @@ def main(argv=None) -> int:
 
     if args.command == "supervise":
         return _supervise(args.revive)
-    if args.command == "demo":  # 설정·토큰·data/ 를 읽지 않는다
+    if args.command == "demo":  # 설정, 토큰, data/ 를 읽지 않는다
         if args.video or args.mcp or args.stop:
             from . import video
 

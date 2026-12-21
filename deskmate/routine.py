@@ -1,4 +1,4 @@
-"""반복 일 찾기 (요구사항 47): 매일·평일·요일 단위로 비슷한 시각에 한 일."""
+"""반복 일 찾기 (요구사항 47): 매일, 평일, 요일 단위로 비슷한 시각에 한 일."""
 from collections import defaultdict
 from datetime import timedelta
 from statistics import median

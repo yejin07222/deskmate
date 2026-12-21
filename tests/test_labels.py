@@ -8,7 +8,7 @@
 - web: GET /label, POST /label/sample (token), POST /label (token, ts, choice)
 - (다시 뽑기) labels.period(store) -> (since, until) | None. 표본을 만든 날 포함 3일, 전전날 0시부터.
   GET /label?back=N: N번째로 최근에 답한 틱. 키 폼은 data-key="1".."9","0".
-  evaluate.report(...)["sample"] 로 기간·칸별 개수·모름 개수를 보고서에 적는다.
+  evaluate.report(...)["sample"] 로 기간과 칸별 개수와 모름 개수를 보고서에 적는다.
 """
 from collections import Counter
 from datetime import datetime, timedelta

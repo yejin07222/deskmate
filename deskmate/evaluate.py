@@ -34,7 +34,7 @@ def _score(pairs) -> dict:
 
 
 def _labeled(store, found=None) -> list[tuple]:
-    """(정답 항목, 그 틱의 기록·분류)."""
+    """(정답 항목, 그 틱의 기록과 분류)."""
     judged = {r["ts"]: r for r in store.judged_all()}
     return [(item, judged[item["ts"]]) for item in (labels.items(store) if found is None else found)
             if item["category"] not in (None, labels.SKIP) and item["ts"] in judged]
@@ -232,7 +232,7 @@ _CATEGORY_NAMES = {"study": "공부", "rest": "휴식", "away": "자리 비움",
 
 
 def _sample_lines(sample) -> list[str]:
-    """정답 붙이기 표본을 뽑은 방법과 칸별 개수. 창 제목·할 일 이름은 없다."""
+    """정답 붙이기 표본을 뽑은 방법과 칸별 개수. 창 제목과 할 일 이름은 없다."""
     if not sample:
         return []
     if sample["period"] and sample.get("test"):

@@ -1,4 +1,4 @@
-"""색 견본 (PLAN.md ⑩-3). 테마마다 바탕·제목 줄·버튼 색 세 줄 띠와 이름.
+"""색 견본 (PLAN.md ⑩-3). 테마마다 바탕과 제목 줄과 버튼 색 세 줄 띠와 이름.
 
 약속: <button class="swatch [on]" aria-label="이름"><i class="band b1"></i><i class="band b2"></i>
 <i class="band b3"></i>이름</button>. 띠 색은 --<테마>-bg/-title/-button 변수.

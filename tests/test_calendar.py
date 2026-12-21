@@ -3,7 +3,7 @@
 약속: GET /calendar, /calendar/YYYY-MM, /calendar/YYYY-MM-DD(그날 선택). 날 칸은 <td data-day="YYYY-MM-DD">,
 오늘은 class="today", 선택한 날은 data-pick. 칸 안에는 날짜와 <i class="dot [urgent|done]"> 점만.
 선택한 날 목록은 <ul class="daylist"> 의 <li class="todo [done]">. [시작]은 POST /start (back=calendar/YYYY-MM-DD).
-POST /calendar/done (on=0|1). 매일·평일 반복 일은 <p class="everyday">.
+POST /calendar/done (on=0|1). 매일과 평일 반복 일은 <p class="everyday">.
 """
 import re
 

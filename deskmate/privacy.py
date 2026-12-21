@@ -6,7 +6,7 @@ def _normalize(app: str) -> str:
     return app.lower().removesuffix(".exe")
 
 
-# 주소에는 계정·대화 번호와 파일 이름이 들어 있을 수 있다. 뒤의 " - 브라우저"는 남긴다.
+# 주소에는 계정과 대화 번호와 파일 이름이 들어 있을 수 있다. 뒤의 " - 브라우저"는 남긴다.
 _ADDRESS = re.compile(r"(?i)(?:(?:https?|file|ftp)://|\bwww\.).*?(?= - |$)"
                       r"|^(?:[\w-]+\.)+[a-z]{2,}/\S*?(?= - |$)")
 

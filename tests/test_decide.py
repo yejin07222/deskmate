@@ -85,7 +85,7 @@ def test_nothing_for_finished_or_unusable(cfg, level, values):
 # 34 — 긴 휴식
 def planned(case):
     """결정 3의 세 경우. (설정 값, Context 값)"""
-    if case == "work_hours":  # 마감 없는 할 일: 위험·할 일 제안은 나오지 않는다
+    if case == "work_hours":  # 마감 없는 할 일: 위험과 할 일 제안은 나오지 않는다
         return {}, {"todos": (todo(due=None),)}
     if case == "routine":
         return ({"work_hours": ()},
@@ -244,7 +244,7 @@ def test_risk_interval_follows_reactions(far_work, reactions, hours, expected):
 
 
 def adjusted_interval(cfg, older):
-    """직전 위험 알림 4시간 뒤: 기본·더 → 알림, 덜 → 없음. 2.5시간 뒤: 더 → 알림."""
+    """직전 위험 알림 4시간 뒤: 기본과 더 → 알림, 덜 → 없음. 2.5시간 뒤: 더 → 알림."""
     def at_hours(hours):
         sent = (past("risk", ago=timedelta(hours=hours), reaction=None),)
         return choose(cfg, todos=(todo(due=at(15)),), past=older + sent).action

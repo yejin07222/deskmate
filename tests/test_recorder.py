@@ -129,7 +129,7 @@ def test_excluded_word_in_audio(data_dir, store, probe, clock, audio_app, audio_
 ])
 def test_excluded_word_wins_over_presence(data_dir, store, probe, clock,
                                           idle, locked, hand_study):
-    """46-G: 입력 없음·잠금·공부 모드에서도 걸리면 제외."""
+    """46-G: 입력 없음, 잠금, 공부 모드에서도 걸리면 제외."""
     from deskmate import control
 
     probe.title = "SecretApp - 강의.pdf"

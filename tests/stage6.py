@@ -1,8 +1,8 @@
-"""6단계 테스트 도구. 가짜 LLM 응답·키·과목·단어만 쓴다. 실제 Ollama 와 API 는 부르지 않는다.
+"""6단계 테스트 도구. 가짜 LLM 응답, 키, 과목, 단어만 쓴다. 실제 Ollama 와 API 는 부르지 않는다.
 
 테스트가 정하는 약속 (구현은 여기에 맞춘다):
 
-설정·키
+설정과 키
 - Config.llm_daily_limit = 100, ask_daily_limit = 5
 - Config.llm_provider = "ollama" | "anthropic", llm_model = "" (제공자 기본값),
   ollama_url = "http://127.0.0.1:11434" (127.0.0.1 만)

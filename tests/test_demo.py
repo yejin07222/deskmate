@@ -1,4 +1,4 @@
-"""40 — 데모 모드. 임시 폴더, 가짜 시계·창·알림·LLM 만 쓴다. 서버는 띄우지 않는다.
+"""40 — 데모 모드. 임시 폴더, 가짜 시계, 창, 알림, LLM 만 쓴다. 서버는 띄우지 않는다.
 
 약속:
 - demo.Demo(folder, now=None, ollama=False): .cfg .store .clock .app .opened .alerts,

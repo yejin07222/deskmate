@@ -155,7 +155,7 @@ table{border-collapse:collapse;font-size:13px}
 pre{white-space:pre-wrap;font-size:13px}
 """
 _WIDTHS = "".join(f".w{n}{{width:{n}%}}" for n in range(101))
-# 색 견본은 다른 테마의 색도 보여야 하므로, 모든 테마의 바탕·제목 줄·버튼 색을 변수로도 둔다.
+# 색 견본은 다른 테마의 색도 보여야 하므로, 모든 테마의 바탕과 제목 줄과 버튼 색을 변수로도 둔다.
 _SWATCH_VARS = "".join(f"--{name}-{part}:{values[key]};" for name, (_, values) in THEMES.items()
                        for part, key in (("bg", "bg"), ("title", "title"), ("button", "button")))
 _SWATCHES = "".join(

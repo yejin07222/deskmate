@@ -173,7 +173,7 @@ def test_same_todo_twice_a_day(case):
 
 
 def _strict_rest(case):
-    """긴 휴식 알림 하나. 마감 없는 할 일이라 위험·할 일 제안은 없다."""
+    """긴 휴식 알림 하나. 마감 없는 할 일이라 위험과 할 일 제안은 없다."""
     case.level("strict")
     case.todo(due=None)
     coach = case.coach()

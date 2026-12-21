@@ -33,7 +33,7 @@ def test_only_sqlite_in_data_dir(tmp_path, data_dir, probe, clock, monkeypatch):
 
 
 def test_excluded_title_not_on_disk(data_dir, probe, clock):
-    """7: 제외한 앱의 앞 창 제목·곡 제목은 DB 바이트에도 없다."""
+    """7: 제외한 앱의 앞 창 제목과 곡 제목은 DB 바이트에도 없다."""
     from deskmate.models import AudioSource
     from deskmate.recorder import Recorder
     from deskmate.store import Store
@@ -60,7 +60,7 @@ def test_excluded_title_not_on_disk(data_dir, probe, clock):
 
 
 def test_excluded_word_tick_not_on_disk(data_dir, probe, clock):
-    """46-F: 걸린 틱의 앱 이름·창 제목·곡 제목과 걸린 단어는 DB 바이트에 없다."""
+    """46-F: 걸린 틱의 앱 이름과 창 제목과 곡 제목과 걸린 단어는 DB 바이트에 없다."""
     from deskmate.models import AudioSource
     from deskmate.recorder import Recorder
     from deskmate.store import Store

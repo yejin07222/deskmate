@@ -9,7 +9,7 @@ from .launcher import _OPENABLE
 from .privacy import has_excluded_word
 from .recent_files import _is_hidden
 
-FILES, OTHERS = 3, 3  # 파일 수, 같은 과목에서 가져올 프로그램·웹 수
+FILES, OTHERS = 3, 3  # 파일 수, 같은 과목에서 가져올 프로그램과 웹 수
 SCAN_LIMIT = 20000  # 폴더에서 살필 파일 수
 
 

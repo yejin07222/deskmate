@@ -50,7 +50,7 @@ def test_has_excluded_word(text, excluded):
     ("2SecretApp", False),
 ])
 def test_english_word_boundaries(text, excluded):
-    """계획의 일치 규칙: 영문자·숫자가 붙어 있지 않아야 한다."""
+    """계획의 일치 규칙: 영문자와 숫자가 붙어 있지 않아야 한다."""
     from deskmate.privacy import has_excluded_word
 
     assert has_excluded_word(text, WORDS) is excluded

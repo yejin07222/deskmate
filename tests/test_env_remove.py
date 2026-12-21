@@ -1,9 +1,9 @@
-"""작업 환경 창 빼기 (PLAN.md "화면 다시 만들기" ②). 가짜 파일·프로그램·주소만 쓴다.
+"""작업 환경 창 빼기 (PLAN.md "화면 다시 만들기" ②). 가짜 파일, 프로그램, 주소만 쓴다.
 
 약속:
 - POST /env/remove, /env/restore : token, key, kind, item
 - env_removed 테이블: todo_key, kind, item, how("user"|"auto"), removed_ts, restored_ts
-- 뺀 것은 launcher.targets 에서 걸러진다. 알아서 빼기는 파일·프로그램만, "시작" 때와
+- 뺀 것은 launcher.targets 에서 걸러진다. 알아서 빼기는 파일과 프로그램만, "시작" 때와
   화면을 그릴 때 판단한다.
 """
 import re
